@@ -43,25 +43,27 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section id="programme" class="py-20 bg-transparent">
+  <section id="programme" class="py-20 bg-transparent overflow-x-hidden">
     <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="text-center mb-10">
         <h2 class="text-3xl sm:text-4xl font-extrabold text-slate-900 mt-3">Le Programme de la Journée</h2>
 
-        <div class="inline-flex p-1 bg-slate-100 rounded-2xl border border-slate-200 mt-6">
+        <div class="inline-flex flex-wrap justify-center p-1 bg-slate-100 rounded-2xl border border-slate-200 mt-6">
           <button 
             @click="activeTab = 'matin'" 
             :class="activeTab === 'matin' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600'" 
             class="px-5 py-2.5 rounded-xl font-bold text-sm transition flex items-center gap-2 cursor-pointer"
           >
-            <i class="fa-solid text-amber-500"></i>Matinée Sportive (8h - 12h15)
+            <i class=" text-amber-500"></i>
+            <span>Matinée Sportive (8h - 12h15)</span>
           </button>
           <button 
             @click="activeTab = 'aprem'" 
             :class="activeTab === 'aprem' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600'" 
             class="px-5 py-2.5 rounded-xl font-bold text-sm transition flex items-center gap-2 cursor-pointer"
           >
-            <i class="fa-solid text-emerald-600"></i>Après-midi Village (12h15 - 17h)
+            <i class=" text-emerald-600"></i>
+            <span>Après-midi Village (12h15 - 17h)</span>
           </button>
         </div>
       </div>
@@ -71,26 +73,24 @@ onMounted(async () => {
         <div 
           v-for="(item, idx) in morningSchedule" 
           :key="item.id || idx"
-          class="p-4 rounded-2xl bg-slate-50 border-2 border-slate-300 flex items-start justify-between gap-4 shadow-xs"
+          class="w-full p-4 sm:p-5 rounded-2xl bg-white/95 border-2 border-slate-200 flex items-start gap-3 sm:gap-5 shadow-xs"
         >
-          <div class="flex gap-4 items-start">
-            <span class="font-mono font-extrabold text-slate-600 w-20 pt-0.5">
-              {{ item.time_label }}
+          <span class="font-mono font-extrabold text-sm sm:text-base text-slate-700 w-20 sm:w-24 flex-shrink-0 pt-0.5">
+            {{ item.time_label }}
+          </span>
+          <div class="min-w-0 flex-1">
+            <span 
+              v-if="item.tag" 
+              class="inline-block text-[10px] uppercase font-bold bg-slate-700 text-white px-2 py-0.5 rounded mb-1"
+            >
+              {{ item.tag }}
             </span>
-            <div>
-              <span 
-                v-if="item.tag" 
-                class="text-[10px] uppercase font-bold bg-slate-600 text-white px-2 py-0.5 rounded"
-              >
-                {{ item.tag }}
-              </span>
-              <h4 class="font-bold text-slate-600 mt-1">
-                {{ item.title }}
-              </h4>
-              <p v-if="item.description" class="text-xs text-slate-500 mt-0.5">
-                {{ item.description }}
-              </p>
-            </div>
+            <h4 class="font-extrabold text-slate-900 text-base sm:text-lg leading-snug">
+              {{ item.title }}
+            </h4>
+            <p v-if="item.description" class="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed break-words">
+              {{ item.description }}
+            </p>
           </div>
         </div>
       </div>
@@ -100,26 +100,24 @@ onMounted(async () => {
         <div 
           v-for="(item, idx) in afternoonSchedule" 
           :key="item.id || idx"
-          class="p-4 rounded-2xl bg-slate-50 border-2 border-slate-300 flex items-start justify-between gap-4 shadow-xs"
+          class="w-full p-4 sm:p-5 rounded-2xl bg-white/95 border-2 border-slate-200 flex items-start gap-3 sm:gap-5 shadow-xs"
         >
-          <div class="flex gap-4 items-start">
-            <span class="font-mono font-extrabold text-slate-600 w-20 pt-0.5">
-              {{ item.time_label }}
+          <span class="font-mono font-extrabold text-sm sm:text-base text-slate-700 w-20 sm:w-24 flex-shrink-0 pt-0.5">
+            {{ item.time_label }}
+          </span>
+          <div class="min-w-0 flex-1">
+            <span 
+              v-if="item.tag" 
+              class="inline-block text-[10px] uppercase font-bold bg-slate-700 text-white px-2 py-0.5 rounded mb-1"
+            >
+              {{ item.tag }}
             </span>
-            <div>
-              <span 
-                v-if="item.tag" 
-                class="text-[10px] uppercase font-bold bg-slate-600 text-white px-2 py-0.5 rounded"
-              >
-                {{ item.tag }}
-              </span>
-              <h4 class="font-bold text-slate-600 mt-1">
-                {{ item.title }}
-              </h4>
-              <p v-if="item.description" class="text-xs text-slate-500 mt-0.5">
-                {{ item.description }}
-              </p>
-            </div>
+            <h4 class="font-extrabold text-slate-900 text-base sm:text-lg leading-snug">
+              {{ item.title }}
+            </h4>
+            <p v-if="item.description" class="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed break-words">
+              {{ item.description }}
+            </p>
           </div>
         </div>
       </div>
