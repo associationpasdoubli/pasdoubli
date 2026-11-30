@@ -1,0 +1,458 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<gpx version="1.1" creator="https://gpstraces.net" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:gpstraces="https://gpstraces.net/creer-parcours-itineraire-randonnee-pedestre-VTT-course-a-pied-export-format-gpx-kml" xmlns="http://www.topografix.com/GPX/1/1" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">
+  <metadata>
+    <author>
+      <name><![CDATA[GPStraces]]></name>
+    </author>
+    <link href="https://gpstraces.net">
+      <text><![CDATA[Trace créée avec GPStraces.net, un site de  partage de traces GPS de randonnées, outils de conversion et de modification de fichiers de trace, cartes GPS gratuites, routables avec lignes de niveau.]]></text>
+    </link>
+    <time>2026-09-24T12:56:58Z</time>
+    <bounds maxlat="47.323215" maxlon="0.925607" minlat="47.319178" minlon="0.910186"/>
+  </metadata>
+  <trk>
+    <name><![CDATA[PARCOURS-3km-IBP11-hiking]]></name>
+    <desc><![CDATA[Parcours créé avec gpstraces.net. Indice IBP de cette trace : 11]]></desc>
+    <src><![CDATA[Geographic datas from https://openrouteservice.org]]></src>
+    <link href="https://gpstraces.net/creer-parcours-itineraire-randonnee-pedestre-VTT-course-a-pied-export-format-gpx-kml"/>
+    <type>hiking</type>
+    <extensions xmlns:gpxx="http://www.garmin.com/xmlschemas/GpxExtensions/v3">
+      <gpxx:TrackExtension>
+        <gpxx:DisplayColor>Blue</gpxx:DisplayColor>
+      </gpxx:TrackExtension>
+    </extensions>
+    <trkseg>
+      <trkpt lat="47.321385" lon="0.915447">
+        <ele>91.9</ele>
+        <time>2026-09-24T12:56:58Z</time>
+        <extensions>
+          <gpstraces:TrackPointExtension>
+            <gpstraces:noeud>0</gpstraces:noeud>
+          </gpstraces:TrackPointExtension>
+        </extensions>
+      </trkpt>
+      <trkpt lat="47.321287" lon="0.91544">
+        <ele>92</ele>
+        <time>2026-09-24T12:57:06Z</time>
+      </trkpt>
+      <trkpt lat="47.321227" lon="0.915357">
+        <ele>91</ele>
+        <time>2026-09-24T12:57:16Z</time>
+      </trkpt>
+      <trkpt lat="47.321278" lon="0.91532">
+        <ele>91</ele>
+        <time>2026-09-24T12:57:22Z</time>
+      </trkpt>
+      <trkpt lat="47.321335" lon="0.915196">
+        <ele>91</ele>
+        <time>2026-09-24T12:57:35Z</time>
+      </trkpt>
+      <trkpt lat="47.321361" lon="0.915079">
+        <ele>91</ele>
+        <time>2026-09-24T12:57:46Z</time>
+      </trkpt>
+      <trkpt lat="47.321398" lon="0.914615">
+        <ele>86</ele>
+        <time>2026-09-24T12:58:33Z</time>
+      </trkpt>
+      <trkpt lat="47.321418" lon="0.914382">
+        <ele>86</ele>
+        <time>2026-09-24T12:58:55Z</time>
+      </trkpt>
+      <trkpt lat="47.321434" lon="0.914147">
+        <ele>84</ele>
+        <time>2026-09-24T12:59:18Z</time>
+      </trkpt>
+      <trkpt lat="47.321604" lon="0.911511">
+        <ele>88</ele>
+        <time>2026-09-24T13:03:07Z</time>
+      </trkpt>
+      <trkpt lat="47.321642" lon="0.911216">
+        <ele>89.5</ele>
+        <time>2026-09-24T13:03:40Z</time>
+        <extensions>
+          <gpstraces:TrackPointExtension>
+            <gpstraces:noeud>1</gpstraces:noeud>
+          </gpstraces:TrackPointExtension>
+        </extensions>
+      </trkpt>
+      <trkpt lat="47.321673" lon="0.910979">
+        <ele>91</ele>
+        <time>2026-09-24T13:04:08Z</time>
+      </trkpt>
+      <trkpt lat="47.321545" lon="0.91096">
+        <ele>90.3</ele>
+        <time>2026-09-24T13:04:19Z</time>
+      </trkpt>
+      <trkpt lat="47.319595" lon="0.910186">
+        <ele>91</ele>
+        <time>2026-09-24T13:07:04Z</time>
+      </trkpt>
+      <trkpt lat="47.319519" lon="0.910196">
+        <ele>91</ele>
+        <time>2026-09-24T13:07:11Z</time>
+      </trkpt>
+      <trkpt lat="47.319476" lon="0.910234">
+        <ele>91</ele>
+        <time>2026-09-24T13:07:16Z</time>
+      </trkpt>
+      <trkpt lat="47.319428" lon="0.910314">
+        <ele>91</ele>
+        <time>2026-09-24T13:07:25Z</time>
+        <extensions>
+          <gpstraces:TrackPointExtension>
+            <gpstraces:noeud>2</gpstraces:noeud>
+          </gpstraces:TrackPointExtension>
+        </extensions>
+      </trkpt>
+      <trkpt lat="47.319421" lon="0.910325">
+        <ele>91</ele>
+        <time>2026-09-24T13:07:26Z</time>
+      </trkpt>
+      <trkpt lat="47.319274" lon="0.911366">
+        <ele>89</ele>
+        <time>2026-09-24T13:08:51Z</time>
+      </trkpt>
+      <trkpt lat="47.319189" lon="0.912003">
+        <ele>88.2</ele>
+        <time>2026-09-24T13:09:42Z</time>
+      </trkpt>
+      <trkpt lat="47.319178" lon="0.912201">
+        <ele>88</ele>
+        <time>2026-09-24T13:09:58Z</time>
+      </trkpt>
+      <trkpt lat="47.31921" lon="0.912363">
+        <ele>87.2</ele>
+        <time>2026-09-24T13:10:12Z</time>
+      </trkpt>
+      <trkpt lat="47.319378" lon="0.912948">
+        <ele>86.9</ele>
+        <time>2026-09-24T13:10:59Z</time>
+      </trkpt>
+      <trkpt lat="47.319418" lon="0.913162">
+        <ele>86.8</ele>
+        <time>2026-09-24T13:11:16Z</time>
+      </trkpt>
+      <trkpt lat="47.319452" lon="0.913606">
+        <ele>85</ele>
+        <time>2026-09-24T13:11:54Z</time>
+      </trkpt>
+      <trkpt lat="47.31945" lon="0.913668">
+        <ele>85</ele>
+        <time>2026-09-24T13:12:00Z</time>
+        <extensions>
+          <gpstraces:TrackPointExtension>
+            <gpstraces:noeud>3</gpstraces:noeud>
+          </gpstraces:TrackPointExtension>
+        </extensions>
+      </trkpt>
+      <trkpt lat="47.319436" lon="0.914074">
+        <ele>85</ele>
+        <time>2026-09-24T13:12:39Z</time>
+      </trkpt>
+      <trkpt lat="47.319436" lon="0.91418">
+        <ele>85</ele>
+        <time>2026-09-24T13:12:49Z</time>
+      </trkpt>
+      <trkpt lat="47.319399" lon="0.914352">
+        <ele>85</ele>
+        <time>2026-09-24T13:13:06Z</time>
+      </trkpt>
+      <trkpt lat="47.319338" lon="0.914604">
+        <ele>85</ele>
+        <time>2026-09-24T13:13:31Z</time>
+      </trkpt>
+      <trkpt lat="47.319253" lon="0.915026">
+        <ele>86.6</ele>
+        <time>2026-09-24T13:14:15Z</time>
+      </trkpt>
+      <trkpt lat="47.319259" lon="0.915522">
+        <ele>86.4</ele>
+        <time>2026-09-24T13:14:53Z</time>
+      </trkpt>
+      <trkpt lat="47.319273" lon="0.915566">
+        <ele>87</ele>
+        <time>2026-09-24T13:15:01Z</time>
+      </trkpt>
+      <trkpt lat="47.319412" lon="0.915513">
+        <ele>87</ele>
+        <time>2026-09-24T13:15:15Z</time>
+      </trkpt>
+      <trkpt lat="47.319476" lon="0.915507">
+        <ele>87</ele>
+        <time>2026-09-24T13:15:21Z</time>
+        <extensions>
+          <gpstraces:TrackPointExtension>
+            <gpstraces:noeud>4</gpstraces:noeud>
+          </gpstraces:TrackPointExtension>
+        </extensions>
+      </trkpt>
+      <trkpt lat="47.319774" lon="0.915481">
+        <ele>87</ele>
+        <time>2026-09-24T13:15:49Z</time>
+      </trkpt>
+      <trkpt lat="47.320043" lon="0.915472">
+        <ele>90</ele>
+        <time>2026-09-24T13:16:30Z</time>
+      </trkpt>
+      <trkpt lat="47.320265" lon="0.915546">
+        <ele>90</ele>
+        <time>2026-09-24T13:16:52Z</time>
+      </trkpt>
+      <trkpt lat="47.320284" lon="0.915693">
+        <ele>90</ele>
+        <time>2026-09-24T13:17:06Z</time>
+      </trkpt>
+      <trkpt lat="47.320325" lon="0.915801">
+        <ele>90</ele>
+        <time>2026-09-24T13:17:17Z</time>
+      </trkpt>
+      <trkpt lat="47.320383" lon="0.915941">
+        <ele>91</ele>
+        <time>2026-09-24T13:17:35Z</time>
+      </trkpt>
+      <trkpt lat="47.320392" lon="0.915965">
+        <ele>91</ele>
+        <time>2026-09-24T13:17:37Z</time>
+        <extensions>
+          <gpstraces:TrackPointExtension>
+            <gpstraces:noeud>5</gpstraces:noeud>
+          </gpstraces:TrackPointExtension>
+        </extensions>
+      </trkpt>
+      <trkpt lat="47.320482" lon="0.916209">
+        <ele>91</ele>
+        <time>2026-09-24T13:18:02Z</time>
+      </trkpt>
+      <trkpt lat="47.32047" lon="0.916813">
+        <ele>91</ele>
+        <time>2026-09-24T13:19:00Z</time>
+      </trkpt>
+      <trkpt lat="47.320478" lon="0.917195">
+        <ele>91</ele>
+        <time>2026-09-24T13:19:36Z</time>
+      </trkpt>
+      <trkpt lat="47.320489" lon="0.917763">
+        <ele>93.3</ele>
+        <time>2026-09-24T13:20:35Z</time>
+      </trkpt>
+      <trkpt lat="47.320463" lon="0.918674">
+        <ele>95</ele>
+        <time>2026-09-24T13:21:56Z</time>
+      </trkpt>
+      <trkpt lat="47.320449" lon="0.919705">
+        <ele>97</ele>
+        <time>2026-09-24T13:23:28Z</time>
+      </trkpt>
+      <trkpt lat="47.320423" lon="0.920079">
+        <ele>97.2</ele>
+        <time>2026-09-24T13:23:58Z</time>
+      </trkpt>
+      <trkpt lat="47.320176" lon="0.921238">
+        <ele>98</ele>
+        <time>2026-09-24T13:25:34Z</time>
+      </trkpt>
+      <trkpt lat="47.32013" lon="0.921479">
+        <ele>98</ele>
+        <time>2026-09-24T13:25:57Z</time>
+      </trkpt>
+      <trkpt lat="47.320082" lon="0.921801">
+        <ele>97.7</ele>
+        <time>2026-09-24T13:26:22Z</time>
+      </trkpt>
+      <trkpt lat="47.320074" lon="0.921889">
+        <ele>97.6</ele>
+        <time>2026-09-24T13:26:29Z</time>
+        <extensions>
+          <gpstraces:TrackPointExtension>
+            <gpstraces:noeud>6</gpstraces:noeud>
+          </gpstraces:TrackPointExtension>
+        </extensions>
+      </trkpt>
+      <trkpt lat="47.320021" lon="0.922477">
+        <ele>97.5</ele>
+        <time>2026-09-24T13:27:14Z</time>
+      </trkpt>
+      <trkpt lat="47.320015" lon="0.922769">
+        <ele>97.5</ele>
+        <time>2026-09-24T13:27:42Z</time>
+      </trkpt>
+      <trkpt lat="47.320038" lon="0.923285">
+        <ele>97</ele>
+        <time>2026-09-24T13:28:22Z</time>
+      </trkpt>
+      <trkpt lat="47.320067" lon="0.923934">
+        <ele>98</ele>
+        <time>2026-09-24T13:29:18Z</time>
+      </trkpt>
+      <trkpt lat="47.320073" lon="0.924037">
+        <ele>98</ele>
+        <time>2026-09-24T13:29:28Z</time>
+      </trkpt>
+      <trkpt lat="47.320088" lon="0.924543">
+        <ele>98.6</ele>
+        <time>2026-09-24T13:30:11Z</time>
+      </trkpt>
+      <trkpt lat="47.319969" lon="0.925599">
+        <ele>98</ele>
+        <time>2026-09-24T13:31:33Z</time>
+      </trkpt>
+      <trkpt lat="47.320919" lon="0.92556">
+        <ele>96</ele>
+        <time>2026-09-24T13:32:50Z</time>
+      </trkpt>
+      <trkpt lat="47.321093" lon="0.925567">
+        <ele>96</ele>
+        <time>2026-09-24T13:33:07Z</time>
+        <extensions>
+          <gpstraces:TrackPointExtension>
+            <gpstraces:noeud>7</gpstraces:noeud>
+          </gpstraces:TrackPointExtension>
+        </extensions>
+      </trkpt>
+      <trkpt lat="47.322031" lon="0.925607">
+        <ele>96</ele>
+        <time>2026-09-24T13:34:36Z</time>
+      </trkpt>
+      <trkpt lat="47.32206" lon="0.925412">
+        <ele>96</ele>
+        <time>2026-09-24T13:34:55Z</time>
+      </trkpt>
+      <trkpt lat="47.321818" lon="0.924835">
+        <ele>97.3</ele>
+        <time>2026-09-24T13:35:52Z</time>
+      </trkpt>
+      <trkpt lat="47.321646" lon="0.924216">
+        <ele>97.1</ele>
+        <time>2026-09-24T13:36:41Z</time>
+      </trkpt>
+      <trkpt lat="47.321517" lon="0.923398">
+        <ele>97</ele>
+        <time>2026-09-24T13:37:44Z</time>
+      </trkpt>
+      <trkpt lat="47.321502" lon="0.923289">
+        <ele>97</ele>
+        <time>2026-09-24T13:37:54Z</time>
+      </trkpt>
+      <trkpt lat="47.32143" lon="0.922782">
+        <ele>97</ele>
+        <time>2026-09-24T13:38:43Z</time>
+      </trkpt>
+      <trkpt lat="47.321423" lon="0.922734">
+        <ele>97</ele>
+        <time>2026-09-24T13:38:48Z</time>
+      </trkpt>
+      <trkpt lat="47.321351" lon="0.922226">
+        <ele>98</ele>
+        <time>2026-09-24T13:39:34Z</time>
+      </trkpt>
+      <trkpt lat="47.321307" lon="0.921922">
+        <ele>98</ele>
+        <time>2026-09-24T13:40:03Z</time>
+      </trkpt>
+      <trkpt lat="47.321287" lon="0.921738">
+        <ele>98.5</ele>
+        <time>2026-09-24T13:40:21Z</time>
+        <extensions>
+          <gpstraces:TrackPointExtension>
+            <gpstraces:noeud>8</gpstraces:noeud>
+          </gpstraces:TrackPointExtension>
+        </extensions>
+      </trkpt>
+      <trkpt lat="47.321256" lon="0.921455">
+        <ele>99</ele>
+        <time>2026-09-24T13:40:46Z</time>
+      </trkpt>
+      <trkpt lat="47.321372" lon="0.921461">
+        <ele>98.7</ele>
+        <time>2026-09-24T13:40:56Z</time>
+      </trkpt>
+      <trkpt lat="47.32185" lon="0.921643">
+        <ele>98</ele>
+        <time>2026-09-24T13:41:37Z</time>
+      </trkpt>
+      <trkpt lat="47.321978" lon="0.921152">
+        <ele>98</ele>
+        <time>2026-09-24T13:42:25Z</time>
+      </trkpt>
+      <trkpt lat="47.322152" lon="0.920566">
+        <ele>98</ele>
+        <time>2026-09-24T13:43:23Z</time>
+      </trkpt>
+      <trkpt lat="47.322292" lon="0.920363">
+        <ele>98</ele>
+        <time>2026-09-24T13:43:46Z</time>
+      </trkpt>
+      <trkpt lat="47.322408" lon="0.920285">
+        <ele>98</ele>
+        <time>2026-09-24T13:43:59Z</time>
+      </trkpt>
+      <trkpt lat="47.322461" lon="0.920101">
+        <ele>97</ele>
+        <time>2026-09-24T13:44:16Z</time>
+      </trkpt>
+      <trkpt lat="47.322509" lon="0.919852">
+        <ele>96.9</ele>
+        <time>2026-09-24T13:44:36Z</time>
+      </trkpt>
+      <trkpt lat="47.322534" lon="0.919526">
+        <ele>96.9</ele>
+        <time>2026-09-24T13:45:07Z</time>
+      </trkpt>
+      <trkpt lat="47.322533" lon="0.918946">
+        <ele>96.4</ele>
+        <time>2026-09-24T13:45:52Z</time>
+        <extensions>
+          <gpstraces:TrackPointExtension>
+            <gpstraces:noeud>9</gpstraces:noeud>
+          </gpstraces:TrackPointExtension>
+        </extensions>
+      </trkpt>
+      <trkpt lat="47.322532" lon="0.918641">
+        <ele>96</ele>
+        <time>2026-09-24T13:46:16Z</time>
+      </trkpt>
+      <trkpt lat="47.322557" lon="0.918478">
+        <ele>95.4</ele>
+        <time>2026-09-24T13:46:30Z</time>
+      </trkpt>
+      <trkpt lat="47.322599" lon="0.918367">
+        <ele>95.3</ele>
+        <time>2026-09-24T13:46:39Z</time>
+      </trkpt>
+      <trkpt lat="47.32271" lon="0.918196">
+        <ele>95.2</ele>
+        <time>2026-09-24T13:46:55Z</time>
+      </trkpt>
+      <trkpt lat="47.322867" lon="0.918093">
+        <ele>95.3</ele>
+        <time>2026-09-24T13:47:10Z</time>
+      </trkpt>
+      <trkpt lat="47.323215" lon="0.918023">
+        <ele>95</ele>
+        <time>2026-09-24T13:47:38Z</time>
+      </trkpt>
+      <trkpt lat="47.323069" lon="0.917079">
+        <ele>93</ele>
+        <time>2026-09-24T13:48:55Z</time>
+      </trkpt>
+      <trkpt lat="47.323055" lon="0.916724">
+        <ele>93</ele>
+        <time>2026-09-24T13:49:29Z</time>
+      </trkpt>
+      <trkpt lat="47.323052" lon="0.916396">
+        <ele>94</ele>
+        <time>2026-09-24T13:50:01Z</time>
+      </trkpt>
+      <trkpt lat="47.323052" lon="0.916371">
+        <ele>94</ele>
+        <time>2026-09-24T13:50:03Z</time>
+        <extensions>
+          <gpstraces:TrackPointExtension>
+            <gpstraces:noeud>10</gpstraces:noeud>
+          </gpstraces:TrackPointExtension>
+        </extensions>
+      </trkpt>
+    </trkseg>
+  </trk>
+</gpx>

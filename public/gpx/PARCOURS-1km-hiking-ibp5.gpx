@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<gpx version="1.1" creator="https://gpstraces.net" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:gpstraces="https://gpstraces.net/creer-parcours-itineraire-randonnee-pedestre-VTT-course-a-pied-export-format-gpx-kml" xmlns="http://www.topografix.com/GPX/1/1" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">
+  <metadata>
+    <author>
+      <name><![CDATA[GPStraces]]></name>
+    </author>
+    <link href="https://gpstraces.net">
+      <text><![CDATA[Trace créée avec GPStraces.net, un site de  partage de traces GPS de randonnées, outils de conversion et de modification de fichiers de trace, cartes GPS gratuites, routables avec lignes de niveau.]]></text>
+    </link>
+    <time>2026-11-20T12:51:34Z</time>
+    <bounds maxlat="47.323069" maxlon="0.918368" minlat="47.321032" minlon="0.915386"/>
+  </metadata>
+  <trk>
+    <name><![CDATA[PARCOURS-1km-IBP5-hiking]]></name>
+    <desc><![CDATA[Parcours créé avec gpstraces.net. Indice IBP de cette trace : 5]]></desc>
+    <src><![CDATA[Geographic datas from https://openrouteservice.org]]></src>
+    <link href="https://gpstraces.net/creer-parcours-itineraire-randonnee-pedestre-VTT-course-a-pied-export-format-gpx-kml"/>
+    <type>hiking</type>
+    <extensions xmlns:gpxx="http://www.garmin.com/xmlschemas/GpxExtensions/v3">
+      <gpxx:TrackExtension>
+        <gpxx:DisplayColor>Blue</gpxx:DisplayColor>
+      </gpxx:TrackExtension>
+    </extensions>
+    <trkseg>
+      <trkpt lat="47.321651" lon="0.915506">
+        <ele>93</ele>
+        <time>2026-11-20T12:51:34Z</time>
+        <extensions>
+          <gpstraces:TrackPointExtension>
+            <gpstraces:noeud>0</gpstraces:noeud>
+          </gpstraces:TrackPointExtension>
+        </extensions>
+      </trkpt>
+      <trkpt lat="47.321278" lon="0.915429">
+        <ele>92</ele>
+        <time>2026-11-20T12:52:05Z</time>
+      </trkpt>
+      <trkpt lat="47.321235" lon="0.915386">
+        <ele>91</ele>
+        <time>2026-11-20T12:52:12Z</time>
+      </trkpt>
+      <trkpt lat="47.321132" lon="0.915408">
+        <ele>91</ele>
+        <time>2026-11-20T12:52:22Z</time>
+      </trkpt>
+      <trkpt lat="47.321032" lon="0.915461">
+        <ele>91</ele>
+        <time>2026-11-20T12:52:33Z</time>
+      </trkpt>
+      <trkpt lat="47.321081" lon="0.916105">
+        <ele>92</ele>
+        <time>2026-11-20T12:53:29Z</time>
+      </trkpt>
+      <trkpt lat="47.321144" lon="0.917052">
+        <ele>92.2</ele>
+        <time>2026-11-20T12:54:43Z</time>
+      </trkpt>
+      <trkpt lat="47.321151" lon="0.917756">
+        <ele>92.6</ele>
+        <time>2026-11-20T12:55:39Z</time>
+        <extensions>
+          <gpstraces:TrackPointExtension>
+            <gpstraces:noeud>1</gpstraces:noeud>
+          </gpstraces:TrackPointExtension>
+        </extensions>
+      </trkpt>
+      <trkpt lat="47.321157" lon="0.918231">
+        <ele>93</ele>
+        <time>2026-11-20T12:56:18Z</time>
+      </trkpt>
+      <trkpt lat="47.321226" lon="0.918246">
+        <ele>94.6</ele>
+        <time>2026-11-20T12:56:34Z</time>
+      </trkpt>
+      <trkpt lat="47.321265" lon="0.91834">
+        <ele>95</ele>
+        <time>2026-11-20T12:56:44Z</time>
+      </trkpt>
+      <trkpt lat="47.321305" lon="0.918368">
+        <ele>94.8</ele>
+        <time>2026-11-20T12:56:48Z</time>
+      </trkpt>
+      <trkpt lat="47.321502" lon="0.918316">
+        <ele>93</ele>
+        <time>2026-11-20T12:57:08Z</time>
+      </trkpt>
+      <trkpt lat="47.321583" lon="0.918293">
+        <ele>94.2</ele>
+        <time>2026-11-20T12:57:23Z</time>
+      </trkpt>
+      <trkpt lat="47.32191" lon="0.918298">
+        <ele>96</ele>
+        <time>2026-11-20T12:58:00Z</time>
+      </trkpt>
+      <trkpt lat="47.322015" lon="0.917999">
+        <ele>96</ele>
+        <time>2026-11-20T12:58:30Z</time>
+        <extensions>
+          <gpstraces:TrackPointExtension>
+            <gpstraces:noeud>2</gpstraces:noeud>
+          </gpstraces:TrackPointExtension>
+        </extensions>
+      </trkpt>
+      <trkpt lat="47.322115" lon="0.917719">
+        <ele>96</ele>
+        <time>2026-11-20T12:58:58Z</time>
+      </trkpt>
+      <trkpt lat="47.32218" lon="0.917611">
+        <ele>96</ele>
+        <time>2026-11-20T12:59:10Z</time>
+      </trkpt>
+      <trkpt lat="47.322256" lon="0.917522">
+        <ele>95.2</ele>
+        <time>2026-11-20T12:59:21Z</time>
+      </trkpt>
+      <trkpt lat="47.322662" lon="0.917316">
+        <ele>94.8</ele>
+        <time>2026-11-20T12:59:57Z</time>
+      </trkpt>
+      <trkpt lat="47.323007" lon="0.917109">
+        <ele>93</ele>
+        <time>2026-11-20T13:00:32Z</time>
+      </trkpt>
+      <trkpt lat="47.323069" lon="0.917079">
+        <ele>93</ele>
+        <time>2026-11-20T13:00:39Z</time>
+      </trkpt>
+      <trkpt lat="47.323058" lon="0.916799">
+        <ele>93</ele>
+        <time>2026-11-20T13:01:06Z</time>
+      </trkpt>
+      <trkpt lat="47.323055" lon="0.916724">
+        <ele>93</ele>
+        <time>2026-11-20T13:01:13Z</time>
+      </trkpt>
+      <trkpt lat="47.323052" lon="0.916396">
+        <ele>94</ele>
+        <time>2026-11-20T13:01:45Z</time>
+      </trkpt>
+    </trkseg>
+  </trk>
+</gpx>
