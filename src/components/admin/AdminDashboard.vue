@@ -64,7 +64,6 @@ const accessiblePoles = computed(() => {
 const selectedPole = ref('direction');
 
 const canAccessTab = (tab) => {
-  // 'gestion_site' est strictement réservé au Président et à la Vice-Présidente
   if (tab === 'gestion_site') return isDirection.value;
 
   if (isDirection.value) return true;
@@ -72,6 +71,7 @@ const canAccessTab = (tab) => {
   if (tab === 'poles') return accessiblePoles.value.length > 0;
   if (tab === 'materiel') return r !== 'tresorerie';
   if (tab === 'budget_tresorerie') return r === 'tresorerie';
+  if (tab === 'photos') return r === 'animation'; // <-- Accès Pôle Animation
   if (tab === 'messages') return r === 'communication';
   if (tab === 'benevoles') return r === 'communication';
   if (tab === 'faq') return r === 'communication';
@@ -501,7 +501,9 @@ const loadPermittedData = async () => {
   if (canAccessTab('annuaire_sponsors') || canAccessTab('besoins_sponsors')) {
     fetchSponsorProspects();
   }
-
+  if (canAccessTab('photos') || isDirection.value) {
+    fetchEventPhotos();
+  }
   if (canAccessTab('messages')) {
     const { data } = await supabase.from('messages').select('*').order('id', { ascending: false });
     if (data) messages.value = data;
@@ -1474,7 +1476,167 @@ const moveProgramItem = async (index, direction) => {
   }
   triggerToast('Ordre du programme mis à jour !');
 };
+// ================= GESTION DES PHOTOS (PÔLE ANIMATION) & AFFICHAGE SITE ================= //
+const eventPhotos = ref([]);
+const showPhotoSection = ref(false);
+const uploadingPhotos = ref(false);
+const newPhotoCaption = ref('');
+const newPhotoCategory = ref('course');
+const newPhotoBibs = ref('');
+const adminPhotoBibFilter = ref('');
 
+// Édition rapide des dossards / légende d'une photo déjà déposée
+const editingPhoto = ref(null);
+const editPhotoForm = ref({ caption: '', category: 'course', bibsText: '' });
+
+const photoCategories = [
+  { id: 'course', label: 'Courses & Marches' },
+  { id: 'village', label: 'Village Solidaire' },
+  { id: 'podium', label: 'Podiums & Arrivées' },
+  { id: 'benevoles', label: 'Bénévoles & Coulisses' }
+];
+
+// Convertit une saisie "12, 45 108" en tableau ['12', '45', '108'] sans doublons
+const parseBibNumbers = (rawText) => {
+  if (!rawText) return [];
+  const items = rawText
+    .split(/[\s,;/-]+/)
+    .map(s => s.trim().replace(/^#/, ''))
+    .filter(Boolean);
+  return [...new Set(items)];
+};
+
+const filteredAdminPhotos = computed(() => {
+  const q = adminPhotoBibFilter.value.trim().toLowerCase().replace(/^#/, '');
+  if (!q) return eventPhotos.value;
+  return eventPhotos.value.filter(p => {
+    const bibs = Array.isArray(p.bib_numbers) ? p.bib_numbers : [];
+    return bibs.some(b => String(b).toLowerCase().includes(q)) ||
+           (p.caption || '').toLowerCase().includes(q);
+  });
+});
+
+const fetchEventPhotos = async () => {
+  const [{ data: photosData }, { data: settingData }] = await Promise.all([
+    supabase.from('event_photos').select('*').order('created_at', { ascending: false }),
+    supabase.from('site_settings').select('value').eq('key', 'show_photo_section').maybeSingle()
+  ]);
+
+  if (photosData) eventPhotos.value = photosData;
+  if (settingData) showPhotoSection.value = settingData.value === 'true';
+};
+
+const togglePhotoSectionVisibility = async () => {
+  const nextVal = !showPhotoSection.value;
+  const { error } = await supabase
+    .from('site_settings')
+    .upsert({ key: 'show_photo_section', value: String(nextVal) });
+
+  if (!error) {
+    showPhotoSection.value = nextVal;
+    triggerToast(nextVal ? 'Galerie photos affichée sur le site !' : 'Galerie photos masquée du site.');
+  }
+};
+
+const handlePhotoFilesUpload = async (event) => {
+  const files = Array.from(event.target.files || []);
+  if (files.length === 0) return;
+
+  uploadingPhotos.value = true;
+  let uploadedCount = 0;
+  const parsedBibs = parseBibNumbers(newPhotoBibs.value);
+
+  try {
+    for (const file of files) {
+      const ext = file.name.split('.').pop();
+      const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${ext}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('event-photos')
+        .upload(fileName, file);
+
+      if (uploadError) throw uploadError;
+
+      const { data: pubData } = supabase.storage
+        .from('event-photos')
+        .getPublicUrl(fileName);
+
+      const { data: inserted, error: dbError } = await supabase
+        .from('event_photos')
+        .insert([{
+          image_url: pubData.publicUrl,
+          caption: newPhotoCaption.value.trim() || null,
+          category: newPhotoCategory.value,
+          bib_numbers: parsedBibs,
+          uploaded_by: userRoleTitle.value
+        }])
+        .select();
+
+      if (!dbError && inserted?.[0]) {
+        eventPhotos.value.unshift(inserted[0]);
+        uploadedCount++;
+      }
+    }
+
+    newPhotoCaption.value = '';
+    newPhotoBibs.value = '';
+    event.target.value = '';
+    if (uploadedCount > 0) {
+      triggerToast(`${uploadedCount} photo(s) ajoutée(s) à la galerie !`);
+    }
+  } catch (err) {
+    console.error('Erreur dépôt photo :', err);
+    triggerToast("Erreur lors de l'envoi des photos.");
+  } finally {
+    uploadingPhotos.value = false;
+  }
+};
+
+const openEditPhoto = (photo) => {
+  editingPhoto.value = photo;
+  editPhotoForm.value = {
+    caption: photo.caption || '',
+    category: photo.category || 'course',
+    bibsText: Array.isArray(photo.bib_numbers) ? photo.bib_numbers.join(', ') : ''
+  };
+};
+
+const saveEditedPhoto = async () => {
+  if (!editingPhoto.value) return;
+
+  const payload = {
+    caption: editPhotoForm.value.caption.trim() || null,
+    category: editPhotoForm.value.category,
+    bib_numbers: parseBibNumbers(editPhotoForm.value.bibsText)
+  };
+
+  const { error } = await supabase
+    .from('event_photos')
+    .update(payload)
+    .eq('id', editingPhoto.value.id);
+
+  if (!error) {
+    Object.assign(editingPhoto.value, payload);
+    editingPhoto.value = null;
+    triggerToast('Dossards et informations mis à jour !');
+  } else {
+    triggerToast('Erreur lors de la mise à jour.');
+  }
+};
+
+const deleteEventPhoto = async (photo) => {
+  if (!confirm('Supprimer définitivement cette photo de la galerie ?')) return;
+
+  const { error } = await supabase.from('event_photos').delete().eq('id', photo.id);
+  if (!error) {
+    const pathPart = photo.image_url?.split('/event-photos/')[1];
+    if (pathPart) {
+      await supabase.storage.from('event-photos').remove([pathPart]);
+    }
+    eventPhotos.value = eventPhotos.value.filter(p => p.id !== photo.id);
+    triggerToast('Photo supprimée.');
+  }
+};
 // ================= GESTION VILLAGE SOLIDAIRE (GESTION SITE) ================= //
 const villageItems = ref([]);
 const showVillageModal = ref(false);
@@ -1707,12 +1869,23 @@ const moveVillageItem = async (index, direction) => {
 };
 
 onMounted(async () => {
-  const { data } = await supabase.auth.getSession();
-  user.value = data.session?.user || null;
-  authLoading.value = false;
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) {
+      await supabase.auth.signOut();
+      user.value = null;
+    } else {
+      user.value = data?.session?.user || null;
+    }
 
-  if (user.value) {
-    await fetchProfileAndData();
+    if (user.value) {
+      await fetchProfileAndData();
+    }
+  } catch (err) {
+    console.error('Erreur initialisation session :', err);
+    user.value = null;
+  } finally {
+    authLoading.value = false;
   }
 });
 </script>
@@ -1904,7 +2077,15 @@ onMounted(async () => {
             <i class="fa-solid fa-hand-holding-dollar text-xs"></i>
             <span>Actualiser Cagnotte</span>
           </button>
-
+          <button
+            v-if="canAccessTab('photos')"
+            @click="currentTab = 'photos'"
+            :class="currentTab === 'photos' ? 'text-emerald-700 border-b-2 border-emerald-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 border-b-2 border-transparent font-medium'"
+            class="pb-3.5 text-sm transition-all cursor-pointer flex items-center gap-2 select-none"
+          >
+            <i class="fa-solid fa-camera text-xs"></i>
+            <span>Photos ({{ eventPhotos.length }})</span>
+          </button>
           <!-- ONGLET EXCLUSIF PRÉSIDENT / VICE-PRÉSIDENTE : GESTION SITE -->
           <button
             v-if="canAccessTab('gestion_site')"
@@ -2047,7 +2228,20 @@ onMounted(async () => {
                 <i class="fa-solid fa-hand-holding-dollar w-4 text-center"></i>
                 <span>Actualiser Cagnotte</span>
               </button>
-
+              <button
+                v-if="canAccessTab('photos')"
+                @click="selectAdminTab('photos')"
+                :class="currentTab === 'photos' ? 'bg-emerald-700 text-white font-bold shadow-xs' : 'text-slate-700 hover:bg-slate-100 font-medium'"
+                class="w-full px-4 py-3 rounded-xl text-xs flex items-center justify-between transition cursor-pointer text-left"
+              >
+                <span class="flex items-center gap-3">
+                  <i class="fa-solid fa-camera w-4 text-center"></i>
+                  <span>Photos</span>
+                </span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="currentTab === 'photos' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'">
+                  {{ eventPhotos.length }}
+                </span>
+              </button>
               <!-- ONGLET EXCLUSIF PRÉSIDENT / VICE-PRÉSIDENTE : GESTION SITE -->
               <button
                 v-if="canAccessTab('gestion_site')"
@@ -3014,7 +3208,27 @@ onMounted(async () => {
 
       <!-- ================= VUE GESTION SITE (PRÉSIDENT / VICE-PRÉSIDENTE UNIQUEMENT) ================= -->
       <div v-if="currentTab === 'gestion_site' && canAccessTab('gestion_site')" class="space-y-8">
-        
+        <!-- Bloc 0 : Visibilité de la Galerie Photos sur le site -->
+<div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex items-center justify-between flex-wrap gap-4">
+  <div>
+    <h3 class="text-base font-black text-slate-900 flex items-center gap-2">
+      <i class="fa-solid fa-camera-retro text-emerald-600"></i>
+      <span>Affichage de la section Galerie Photos sur le site</span>
+    </h3>
+    <p class="text-xs text-slate-500 mt-0.5">
+      Activez cette option après la course pour rendre visibles les photos déposées par le Pôle Animation ({{ eventPhotos.length }} photo(s) prête(s)).
+    </p>
+  </div>
+
+  <button
+    @click="togglePhotoSectionVisibility"
+    :class="showPhotoSection ? 'bg-emerald-700 hover:bg-emerald-800 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-700'"
+    class="px-5 py-2.5 rounded-xl font-bold text-xs transition cursor-pointer flex items-center gap-2 shadow-2xs"
+  >
+    <i :class="showPhotoSection ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash'"></i>
+    <span>{{ showPhotoSection ? 'Section visible sur le site' : 'Section masquée (cliquez pour activer)' }}</span>
+  </button>
+</div>
         <!-- Bloc 1 : Lien HelloAsso -->
         <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
           <h3 class="text-base font-black text-slate-900 flex items-center gap-2 mb-1">
@@ -3580,7 +3794,196 @@ onMounted(async () => {
           </button>
         </div>
       </div>
+      <!-- ================= VUE DÉPÔT PHOTOS (PÔLE ANIMATION & DIRECTION) ================= -->
+<div v-if="currentTab === 'photos' && canAccessTab('photos')" class="space-y-6">
+  <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5">
+    <div class="flex items-center justify-between flex-wrap gap-3">
+      <div>
+        <h2 class="text-xl font-black text-slate-900 flex items-center gap-2">
+          <i class="fa-solid fa-camera text-emerald-600"></i>
+          <span>Dépôt des Photos de l'Événement</span>
+        </h2>
+        <p class="text-xs text-slate-500 mt-0.5">
+          Renseignez les numéros de dossards visibles (séparés par une virgule ou un espace) pour permettre aux coureurs de se retrouver.
+        </p>
+      </div>
 
+      <span
+        :class="showPhotoSection ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-amber-50 text-amber-800 border-amber-200'"
+        class="px-3 py-1.5 rounded-xl text-[11px] font-bold border flex items-center gap-1.5"
+      >
+        <i :class="showPhotoSection ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash'"></i>
+        <span>{{ showPhotoSection ? 'Galerie visible sur le site' : 'Galerie masquée sur le site' }}</span>
+      </span>
+    </div>
+
+    <!-- Formulaire d'envoi -->
+    <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200 grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+      <div class="md:col-span-3">
+        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Catégorie</label>
+        <select v-model="newPhotoCategory" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+          <option v-for="cat in photoCategories" :key="cat.id" :value="cat.id">{{ cat.label }}</option>
+        </select>
+      </div>
+
+      <div class="md:col-span-3">
+        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">N° Dossards (optionnel)</label>
+        <input
+          v-model="newPhotoBibs"
+          type="text"
+          placeholder="Ex. 14, 89, 204"
+          class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono bg-white outline-none focus:border-emerald-600"
+        />
+      </div>
+
+      <div class="md:col-span-3">
+        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Légende (optionnel)</label>
+        <input
+          v-model="newPhotoCaption"
+          type="text"
+          placeholder="Ex. Arrivée 10 km..."
+          class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white outline-none focus:border-emerald-600"
+        />
+      </div>
+
+      <div class="md:col-span-3">
+        <label class="w-full py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-2 shadow-xs">
+          <i :class="uploadingPhotos ? 'fa-solid fa-circle-notch fa-spin' : 'fa-solid fa-cloud-arrow-up'"></i>
+          <span>{{ uploadingPhotos ? 'Envoi...' : 'Choisir des photos' }}</span>
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            :disabled="uploadingPhotos"
+            @change="handlePhotoFilesUpload"
+            class="hidden"
+          />
+        </label>
+      </div>
+    </div>
+
+    <!-- Barre de filtre rapide dans l'admin -->
+    <div v-if="eventPhotos.length > 0" class="flex items-center justify-between flex-wrap gap-3 pt-1">
+      <span class="text-xs font-bold text-slate-600">
+        {{ filteredAdminPhotos.length }} photo(s) affichée(s)
+      </span>
+      <div class="relative w-full sm:w-64">
+        <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs absolute left-3 top-1/2 -translate-y-1/2"></i>
+        <input
+          v-model="adminPhotoBibFilter"
+          type="text"
+          placeholder="Filtrer par dossard ou légende..."
+          class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
+        />
+      </div>
+    </div>
+
+    <!-- Grille des photos déposées -->
+    <div v-if="filteredAdminPhotos.length > 0" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 pt-1">
+      <div
+        v-for="photo in filteredAdminPhotos"
+        :key="photo.id"
+        class="group relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 aspect-square shadow-2xs"
+      >
+        <img :src="photo.image_url" :alt="photo.caption || 'Photo'" class="w-full h-full object-cover" />
+
+        <!-- Badges dossards en haut à gauche -->
+        <div v-if="photo.bib_numbers && photo.bib_numbers.length > 0" class="absolute top-2 left-2 flex flex-wrap gap-1 max-w-[65%]">
+          <span
+            v-for="bib in photo.bib_numbers.slice(0, 3)"
+            :key="bib"
+            class="px-1.5 py-0.5 rounded bg-black/75 text-white font-mono font-bold text-[9px]"
+          >
+            #{{ bib }}
+          </span>
+          <span v-if="photo.bib_numbers.length > 3" class="px-1.5 py-0.5 rounded bg-black/75 text-white font-mono text-[9px]">
+            +{{ photo.bib_numbers.length - 3 }}
+          </span>
+        </div>
+
+        <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5 text-white">
+          <span class="text-[9px] uppercase font-extrabold px-1.5 py-0.5 rounded bg-emerald-600">
+            {{ photoCategories.find(c => c.id === photo.category)?.label || photo.category }}
+          </span>
+          <p v-if="photo.caption" class="text-[11px] font-medium truncate mt-1">{{ photo.caption }}</p>
+        </div>
+
+        <!-- Boutons Modifier dossards & Supprimer -->
+        <div class="absolute top-2 right-2 flex items-center gap-1">
+          <button
+            @click="openEditPhoto(photo)"
+            class="w-7 h-7 rounded-lg bg-white/95 hover:bg-emerald-600 text-slate-800 hover:text-white flex items-center justify-center transition cursor-pointer shadow-sm"
+            title="Identifier les dossards / modifier"
+          >
+            <i class="fa-solid fa-tag text-[11px]"></i>
+          </button>
+          <button
+            @click="deleteEventPhoto(photo)"
+            class="w-7 h-7 rounded-lg bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center transition cursor-pointer shadow-sm"
+            title="Supprimer cette photo"
+          >
+            <i class="fa-solid fa-trash text-[11px]"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div v-else class="text-center py-10 text-slate-400 text-xs italic border border-dashed border-slate-200 rounded-2xl">
+      Aucune photo trouvée.
+    </div>
+  </div>
+
+  <!-- MODALE D'IDENTIFICATION DES DOSSARDS SUR UNE PHOTO -->
+  <div v-if="editingPhoto" @click.self="editingPhoto = null" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl relative space-y-4">
+      <button @click="editingPhoto = null" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 cursor-pointer">
+        <i class="fa-solid fa-xmark text-lg"></i>
+      </button>
+
+      <h3 class="text-lg font-black text-slate-900">Identifier les dossards</h3>
+
+      <div class="w-full h-48 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
+        <img :src="editingPhoto.image_url" alt="Aperçu" class="w-full h-full object-contain" />
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Numéros de dossards présents</label>
+        <input
+          v-model="editPhotoForm.bibsText"
+          type="text"
+          placeholder="Ex. 12, 45, 108, 312"
+          class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono outline-none focus:border-emerald-600"
+        />
+        <p class="text-[10px] text-slate-400 mt-1">Séparez chaque numéro par une virgule ou un espace.</p>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Catégorie</label>
+          <select v-model="editPhotoForm.category" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+            <option v-for="cat in photoCategories" :key="cat.id" :value="cat.id">{{ cat.label }}</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Légende</label>
+          <input
+            v-model="editPhotoForm.caption"
+            type="text"
+            placeholder="Optionnel"
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
+          />
+        </div>
+      </div>
+
+      <button
+        @click="saveEditedPhoto"
+        class="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition cursor-pointer"
+      >
+        Enregistrer les dossards
+      </button>
+    </div>
+  </div>
+</div>
       <!-- ================= VUE FAQ ================= -->
       <div v-if="currentTab === 'faq' && canAccessTab('faq')" class="space-y-4">
         <div class="flex justify-between items-center">
