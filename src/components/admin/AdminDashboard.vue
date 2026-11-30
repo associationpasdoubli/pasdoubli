@@ -71,7 +71,7 @@ const canAccessTab = (tab) => {
   if (tab === 'poles') return accessiblePoles.value.length > 0;
   if (tab === 'materiel') return r !== 'tresorerie';
   if (tab === 'budget_tresorerie') return r === 'tresorerie';
-  if (tab === 'photos') return r === 'animation'; // <-- Accès Pôle Animation
+  if (tab === 'photos') return r === 'animation';
   if (tab === 'messages') return r === 'communication';
   if (tab === 'benevoles') return r === 'communication';
   if (tab === 'faq') return r === 'communication';
@@ -105,7 +105,7 @@ const fundraisingGoal = ref(5000);
 const fundraisingParticipants = ref(0);
 const updatingFundraising = ref(false);
 
-// ================= KANBAN ================= //
+// ================= KANBAN UNIFIÉ (POST-IT, DATE, ÉTAPES & COMMENTAIRES) ================= //
 const tasks = ref([]);
 const steps = ref([]);
 const comments = ref([]);
@@ -134,14 +134,324 @@ const taskForm = ref({
   titre: '',
   description: '',
   assigne_a: '',
+  due_date: '',
   status: 'sujet',
   border_color: 'border-slate-200'
 });
 
-const showDetailModal = ref(false);
-const currentTaskDetail = ref(null);
+const draftSteps = ref([]);
+const draftComments = ref([]);
 const newStepTitle = ref('');
 const newComment = ref('');
+const editingCommentId = ref(null);
+const editingCommentText = ref('');
+
+const tasksByStatus = (status) => {
+  return tasks.value.filter(t => t.pole === selectedPole.value && t.status === status);
+};
+
+const getTaskProgress = (taskId) => {
+  const taskSteps = steps.value.filter(s => s.task_id === taskId);
+  if (taskSteps.length === 0) return null;
+  const done = taskSteps.filter(s => s.completed).length;
+  return {
+    done,
+    total: taskSteps.length,
+    percent: Math.round((done / taskSteps.length) * 100)
+  };
+};
+
+const formatDueDate = (dateStr) => {
+  if (!dateStr) return '';
+  const d = new Date(`${dateStr}T00:00:00`);
+  return d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' });
+};
+
+const isDueDateOverdue = (task) => {
+  if (!task.due_date || task.status === 'fait') return false;
+  const today = new Date().toISOString().slice(0, 10);
+  return task.due_date < today;
+};
+
+const openCreateTask = (status = 'sujet') => {
+  editingTask.value = null;
+  taskForm.value = {
+    titre: '',
+    description: '',
+    assigne_a: '',
+    due_date: '',
+    status,
+    border_color: 'border-slate-200'
+  };
+  draftSteps.value = [];
+  draftComments.value = [];
+  newStepTitle.value = '';
+  newComment.value = '';
+  editingCommentId.value = null;
+  showTaskModal.value = true;
+};
+
+const openTaskModal = (task) => {
+  editingTask.value = task;
+  taskForm.value = {
+    titre: task.titre,
+    description: task.description || '',
+    assigne_a: task.assigne_a || '',
+    due_date: task.due_date || '',
+    status: task.status,
+    border_color: task.border_color || 'border-slate-200'
+  };
+  newStepTitle.value = '';
+  newComment.value = '';
+  editingCommentId.value = null;
+  showTaskModal.value = true;
+};
+
+const activeModalSteps = computed(() => {
+  if (editingTask.value) {
+    return steps.value.filter(s => s.task_id === editingTask.value.id);
+  }
+  return draftSteps.value;
+});
+
+const activeModalComments = computed(() => {
+  if (editingTask.value) {
+    return comments.value.filter(c => c.task_id === editingTask.value.id);
+  }
+  return draftComments.value;
+});
+
+const saveTask = async () => {
+  if (!taskForm.value.titre || !taskForm.value.titre.trim()) {
+    triggerToast('Le titre du post-it est requis.');
+    return;
+  }
+
+  taskSaving.value = true;
+  try {
+    const payload = {
+      titre: taskForm.value.titre.trim(),
+      description: taskForm.value.description ? taskForm.value.description.trim() : null,
+      assigne_a: taskForm.value.assigne_a ? taskForm.value.assigne_a.trim() : null,
+      due_date: taskForm.value.due_date || null,
+      status: taskForm.value.status,
+      border_color: taskForm.value.border_color || 'border-slate-200'
+    };
+
+    if (editingTask.value) {
+      const { data, error } = await supabase
+        .from('pole_tasks')
+        .update(payload)
+        .eq('id', editingTask.value.id)
+        .select();
+
+      if (error) throw error;
+
+      const idx = tasks.value.findIndex(t => t.id === editingTask.value.id);
+      if (idx !== -1 && data?.[0]) {
+        tasks.value[idx] = data[0];
+      }
+      showTaskModal.value = false;
+      triggerToast('Post-it mis à jour.');
+    } else {
+      const { data, error } = await supabase
+        .from('pole_tasks')
+        .insert([{ ...payload, pole: selectedPole.value }])
+        .select();
+
+      if (error) throw error;
+
+      if (data?.[0]) {
+        const createdTask = data[0];
+        tasks.value.push(createdTask);
+
+        if (draftSteps.value.length > 0) {
+          const stepsPayload = draftSteps.value.map(s => ({
+            task_id: createdTask.id,
+            titre: s.titre,
+            completed: s.completed
+          }));
+          const { data: savedSteps } = await supabase.from('pole_task_steps').insert(stepsPayload).select();
+          if (savedSteps) steps.value.push(...savedSteps);
+        }
+
+        if (draftComments.value.length > 0) {
+          const commentsPayload = draftComments.value.map(c => ({
+            task_id: createdTask.id,
+            auteur: c.auteur,
+            commentaire: c.commentaire
+          }));
+          const { data: savedComments } = await supabase.from('pole_task_comments').insert(commentsPayload).select();
+          if (savedComments) comments.value.push(...savedComments);
+        }
+      }
+
+      showTaskModal.value = false;
+      triggerToast('Post-it épinglé avec succès !');
+    }
+  } catch (err) {
+    console.error('Erreur saveTask :', err);
+    triggerToast("Erreur lors de l'enregistrement du post-it (vérifiez la colonne due_date).");
+  } finally {
+    taskSaving.value = false;
+  }
+};
+
+const deleteTask = async (taskId) => {
+  if (!confirm('Supprimer ce post-it ?')) return;
+  const { error } = await supabase.from('pole_tasks').delete().eq('id', taskId);
+  if (!error) {
+    tasks.value = tasks.value.filter(t => t.id !== taskId);
+    steps.value = steps.value.filter(s => s.task_id !== taskId);
+    comments.value = comments.value.filter(c => c.task_id !== taskId);
+    if (editingTask.value?.id === taskId) showTaskModal.value = false;
+    triggerToast('Post-it supprimé.');
+  }
+};
+
+const onDragStart = (event, task) => {
+  event.dataTransfer.setData('taskId', task.id.toString());
+};
+
+const onDrop = async (event, newStatus) => {
+  const taskId = event.dataTransfer.getData('taskId');
+  if (!taskId) return;
+
+  const task = tasks.value.find(t => t.id == taskId);
+  if (task && task.status !== newStatus) {
+    task.status = newStatus;
+    await supabase.from('pole_tasks').update({ status: newStatus }).eq('id', taskId);
+    triggerToast(`Post-it déplacé vers "${columns.find(c => c.id === newStatus).label}"`);
+  }
+};
+
+// ================= ÉTAPES DU POST-IT ================= //
+const addStep = async () => {
+  if (!newStepTitle.value.trim()) return;
+
+  if (!editingTask.value) {
+    draftSteps.value.push({
+      id: `draft_${Date.now()}_${Math.random()}`,
+      titre: newStepTitle.value.trim(),
+      completed: false
+    });
+    newStepTitle.value = '';
+    return;
+  }
+
+  const { data, error } = await supabase
+    .from('pole_task_steps')
+    .insert([{
+      task_id: editingTask.value.id,
+      titre: newStepTitle.value.trim(),
+      completed: false
+    }])
+    .select();
+
+  if (!error && data?.[0]) {
+    steps.value.push(data[0]);
+    newStepTitle.value = '';
+    triggerToast('Étape ajoutée !');
+  }
+};
+
+const toggleStep = async (step) => {
+  step.completed = !step.completed;
+  if (editingTask.value) {
+    await supabase.from('pole_task_steps').update({ completed: step.completed }).eq('id', step.id);
+  }
+};
+
+const deleteStep = async (stepId) => {
+  if (!editingTask.value) {
+    draftSteps.value = draftSteps.value.filter(s => s.id !== stepId);
+    return;
+  }
+  await supabase.from('pole_task_steps').delete().eq('id', stepId);
+  steps.value = steps.value.filter(s => s.id !== stepId);
+};
+
+// ================= COMMENTAIRES DU POST-IT (AJOUT, MODIFICATION, SUPPRESSION) ================= //
+const addComment = async () => {
+  if (!newComment.value.trim()) return;
+
+  if (!editingTask.value) {
+    draftComments.value.push({
+      id: `draft_c_${Date.now()}_${Math.random()}`,
+      auteur: userRoleTitle.value,
+      commentaire: newComment.value.trim(),
+      created_at: new Date().toISOString()
+    });
+    newComment.value = '';
+    return;
+  }
+
+  const { data, error } = await supabase
+    .from('pole_task_comments')
+    .insert([{
+      task_id: editingTask.value.id,
+      auteur: userRoleTitle.value,
+      commentaire: newComment.value.trim()
+    }])
+    .select();
+
+  if (!error && data?.[0]) {
+    comments.value.push(data[0]);
+    newComment.value = '';
+    triggerToast('Commentaire ajouté.');
+  }
+};
+
+const startEditComment = (c) => {
+  editingCommentId.value = c.id;
+  editingCommentText.value = c.commentaire;
+};
+
+const cancelEditComment = () => {
+  editingCommentId.value = null;
+  editingCommentText.value = '';
+};
+
+const saveEditedComment = async (c) => {
+  const trimmed = editingCommentText.value.trim();
+  if (!trimmed) return;
+
+  if (!editingTask.value) {
+    c.commentaire = trimmed;
+    cancelEditComment();
+    return;
+  }
+
+  const { error } = await supabase
+    .from('pole_task_comments')
+    .update({ commentaire: trimmed })
+    .eq('id', c.id);
+
+  if (!error) {
+    c.commentaire = trimmed;
+    cancelEditComment();
+    triggerToast('Commentaire modifié.');
+  } else {
+    triggerToast('Erreur lors de la modification.');
+  }
+};
+
+const deleteComment = async (commentId) => {
+  if (!confirm('Supprimer ce commentaire ?')) return;
+
+  if (!editingTask.value) {
+    draftComments.value = draftComments.value.filter(c => c.id !== commentId);
+    return;
+  }
+
+  const { error } = await supabase.from('pole_task_comments').delete().eq('id', commentId);
+  if (!error) {
+    comments.value = comments.value.filter(c => c.id !== commentId);
+    triggerToast('Commentaire supprimé.');
+  } else {
+    triggerToast('Erreur lors de la suppression.');
+  }
+};
 
 // ================= MATÉRIEL, ARBITRAGE & FILTRES PAR COLONNE ================= //
 const materialRequests = ref([]);
@@ -178,7 +488,6 @@ const decisionStatusList = [
   { id: 'refuse', label: 'Refusé', badge: 'bg-rose-100 text-rose-900 border-rose-200' }
 ];
 
-// Filtres par colonne — Tableau Logistique
 const matColFilters = ref({
   pole: '',
   article: '',
@@ -227,7 +536,6 @@ const filteredMaterialRequests = computed(() => {
   });
 });
 
-// Filtres par colonne — Tableau Trésorerie
 const tresorColFilters = ref({
   pole: '',
   article: '',
@@ -272,7 +580,6 @@ const filteredTresorerieRequests = computed(() => {
   });
 });
 
-// Besoins délégués aux sponsors + Filtres par colonne
 const sponsorMaterialRequests = computed(() => {
   return materialRequests.value.filter(m => m.demande_sponsor === true);
 });
@@ -490,7 +797,6 @@ const loadPermittedData = async () => {
   loadPoleData();
   fetchMaterialRequests();
 
-  // Données exclusives Président / Vice-Présidente (Gestion Site)
   if (isDirection.value) {
     fetchProgramAndSettings();
     fetchVillageItems();
@@ -501,9 +807,11 @@ const loadPermittedData = async () => {
   if (canAccessTab('annuaire_sponsors') || canAccessTab('besoins_sponsors')) {
     fetchSponsorProspects();
   }
+
   if (canAccessTab('photos') || isDirection.value) {
     fetchEventPhotos();
   }
+
   if (canAccessTab('messages')) {
     const { data } = await supabase.from('messages').select('*').order('id', { ascending: false });
     if (data) messages.value = data;
@@ -538,196 +846,6 @@ const loadPoleData = async () => {
 
   const { data: commentsData } = await supabase.from('pole_task_comments').select('*').order('created_at', { ascending: true });
   if (commentsData) comments.value = commentsData;
-};
-
-// ================= GESTION DU KANBAN ================= //
-const tasksByStatus = (status) => {
-  return tasks.value.filter(t => t.pole === selectedPole.value && t.status === status);
-};
-
-const getTaskProgress = (taskId) => {
-  const taskSteps = steps.value.filter(s => s.task_id === taskId);
-  if (taskSteps.length === 0) return null;
-  const done = taskSteps.filter(s => s.completed).length;
-  return {
-    done,
-    total: taskSteps.length,
-    percent: Math.round((done / taskSteps.length) * 100)
-  };
-};
-
-const openCreateTask = (status = 'sujet') => {
-  editingTask.value = null;
-  taskForm.value = {
-    titre: '',
-    description: '',
-    assigne_a: '',
-    status,
-    border_color: 'border-slate-200'
-  };
-  showTaskModal.value = true;
-};
-
-const openEditTask = (task) => {
-  editingTask.value = task;
-  taskForm.value = {
-    titre: task.titre,
-    description: task.description || '',
-    assigne_a: task.assigne_a || '',
-    status: task.status,
-    border_color: task.border_color || 'border-slate-200'
-  };
-  showTaskModal.value = true;
-};
-
-const saveTask = async () => {
-  if (!taskForm.value.titre || !taskForm.value.titre.trim()) {
-    triggerToast('Le titre du post-it est requis.');
-    return;
-  }
-
-  taskSaving.value = true;
-  try {
-    const payload = {
-      titre: taskForm.value.titre.trim(),
-      description: taskForm.value.description ? taskForm.value.description.trim() : null,
-      assigne_a: taskForm.value.assigne_a ? taskForm.value.assigne_a.trim() : null,
-      status: taskForm.value.status,
-      border_color: taskForm.value.border_color || 'border-slate-200'
-    };
-
-    if (editingTask.value) {
-      const { data, error } = await supabase
-        .from('pole_tasks')
-        .update(payload)
-        .eq('id', editingTask.value.id)
-        .select();
-
-      if (error) throw error;
-
-      const idx = tasks.value.findIndex(t => t.id === editingTask.value.id);
-      if (idx !== -1 && data && data.length > 0) {
-        tasks.value[idx] = data[0];
-      }
-      if (currentTaskDetail.value?.id === editingTask.value.id && data && data.length > 0) {
-        currentTaskDetail.value = data[0];
-      }
-      showTaskModal.value = false;
-      triggerToast('Post-it mis à jour.');
-    } else {
-      const insertPayload = {
-        ...payload,
-        pole: selectedPole.value
-      };
-
-      const { data, error } = await supabase
-        .from('pole_tasks')
-        .insert([insertPayload])
-        .select();
-
-      if (error) throw error;
-
-      if (data && data.length > 0) {
-        tasks.value.push(data[0]);
-      }
-      showTaskModal.value = false;
-      triggerToast('Post-it épinglé avec succès !');
-    }
-  } catch (err) {
-    console.error('Erreur saveTask :', err);
-    triggerToast('Erreur lors de l’enregistrement du post-it.');
-  } finally {
-    taskSaving.value = false;
-  }
-};
-
-const deleteTask = async (taskId) => {
-  const { error } = await supabase.from('pole_tasks').delete().eq('id', taskId);
-  if (!error) {
-    tasks.value = tasks.value.filter(t => t.id !== taskId);
-    steps.value = steps.value.filter(s => s.task_id !== taskId);
-    comments.value = comments.value.filter(c => c.task_id !== taskId);
-    if (currentTaskDetail.value?.id === taskId) showDetailModal.value = false;
-    triggerToast('Post-it supprimé.');
-  }
-};
-
-const onDragStart = (event, task) => {
-  event.dataTransfer.setData('taskId', task.id.toString());
-};
-
-const onDrop = async (event, newStatus) => {
-  const taskId = event.dataTransfer.getData('taskId');
-  if (!taskId) return;
-
-  const task = tasks.value.find(t => t.id == taskId);
-  if (task && task.status !== newStatus) {
-    task.status = newStatus;
-    await supabase.from('pole_tasks').update({ status: newStatus }).eq('id', taskId);
-    triggerToast(`Post-it déplacé vers "${columns.find(c => c.id === newStatus).label}"`);
-  }
-};
-
-// ================= ÉTAPES POST-IT ================= //
-const openDetail = (task) => {
-  currentTaskDetail.value = task;
-  newStepTitle.value = '';
-  newComment.value = '';
-  showDetailModal.value = true;
-};
-
-const currentTaskSteps = computed(() => {
-  if (!currentTaskDetail.value) return [];
-  return steps.value.filter(s => s.task_id === currentTaskDetail.value.id);
-});
-
-const currentTaskComments = computed(() => {
-  if (!currentTaskDetail.value) return [];
-  return comments.value.filter(c => c.task_id === currentTaskDetail.value.id);
-});
-
-const addStep = async () => {
-  if (!newStepTitle.value.trim() || !currentTaskDetail.value) return;
-
-  const payload = {
-    task_id: currentTaskDetail.value.id,
-    titre: newStepTitle.value.trim(),
-    completed: false
-  };
-
-  const { data, error } = await supabase.from('pole_task_steps').insert([payload]).select();
-  if (!error && data) {
-    steps.value.push(data[0]);
-    newStepTitle.value = '';
-    triggerToast('Étape ajoutée au post-it !');
-  }
-};
-
-const toggleStep = async (step) => {
-  step.completed = !step.completed;
-  await supabase.from('pole_task_steps').update({ completed: step.completed }).eq('id', step.id);
-};
-
-const deleteStep = async (stepId) => {
-  await supabase.from('pole_task_steps').delete().eq('id', stepId);
-  steps.value = steps.value.filter(s => s.id !== stepId);
-};
-
-const addComment = async () => {
-  if (!newComment.value.trim() || !currentTaskDetail.value) return;
-
-  const payload = {
-    task_id: currentTaskDetail.value.id,
-    auteur: userRoleTitle.value,
-    commentaire: newComment.value.trim()
-  };
-
-  const { data, error } = await supabase.from('pole_task_comments').insert([payload]).select();
-  if (!error && data) {
-    comments.value.push(data[0]);
-    newComment.value = '';
-    triggerToast('Commentaire ajouté.');
-  }
 };
 
 // ================= GESTION MATÉRIEL, ARBITRAGE & DÉLÉGATION ================= //
@@ -783,7 +901,7 @@ const submitMaterialRequest = async () => {
     showMaterialModal.value = false;
     triggerToast('Demande enregistrée avec succès !');
   } else if (error) {
-    triggerToast('Erreur lors de l’envoi de la demande.');
+    triggerToast("Erreur lors de l'envoi de la demande.");
     console.error(error);
   }
 };
@@ -829,9 +947,7 @@ const handleSponsorResponse = async (item, decision) => {
 
   if (decision === 'accepte_recherche') {
     const taskTitle = `Recherche sponsor : ${item.article} (x${item.quantite})`;
-    const taskDesc = `Matériel : ${item.article} (x${item.quantite}) demandé par ${item.pole}.
-Justification : ${item.details}
-Prix estimé : ${item.estimated_price ? `${item.estimated_price} €/u` : 'Inconnu'}`;
+    const taskDesc = `Matériel : ${item.article} (x${item.quantite}) demandé par ${item.pole}.\nJustification : ${item.details}\nPrix estimé : ${item.estimated_price ? `${item.estimated_price} €/u` : 'Inconnu'}`;
 
     const taskPayload = {
       pole: 'sponsor',
@@ -889,7 +1005,7 @@ Prix estimé : ${item.estimated_price ? `${item.estimated_price} €/u` : 'Incon
   }
 
   if (decision === 'abandon') {
-    if (!confirm('Déclarer que ce matériel n\'a pas pu être sponsorisé ? La logistique et la trésorerie devront reprendre la main et valider l\'achat.')) {
+    if (!confirm("Déclarer que ce matériel n'a pas pu être sponsorisé ? La logistique et la trésorerie devront reprendre la main et valider l'achat.")) {
       return;
     }
 
@@ -1116,15 +1232,15 @@ const saveProspect = async () => {
     if (!error && data) {
       sponsorProspects.value.unshift(data[0]);
       showProspectModal.value = false;
-      triggerToast('Entreprise ajoutée à l’annuaire !');
+      triggerToast("Entreprise ajoutée à l'annuaire !");
     } else {
-      triggerToast('Erreur lors de l’ajout.');
+      triggerToast("Erreur lors de l'ajout.");
     }
   }
 };
 
 const deleteProspect = async (id) => {
-  if (!confirm('Supprimer définitivement ce contact d’entreprise ?')) return;
+  if (!confirm("Supprimer définitivement ce contact d'entreprise ?")) return;
   const { error } = await supabase.from('sponsor_prospects').delete().eq('id', id);
   if (!error) {
     sponsorProspects.value = sponsorProspects.value.filter(p => p.id !== id);
@@ -1278,11 +1394,11 @@ const handleSaveSponsor = async () => {
   }
 
   const payload = {
-  nom: sponsorForm.value.nom.trim(),
-  description: sponsorForm.value.description ? sponsorForm.value.description.trim() : null,
-  logo_url: sponsorForm.value.logo_url ? sponsorForm.value.logo_url.trim() : null,
-  website_url: sponsorForm.value.website_url ? sponsorForm.value.website_url.trim() : null
-};
+    nom: sponsorForm.value.nom.trim(),
+    description: sponsorForm.value.description ? sponsorForm.value.description.trim() : null,
+    logo_url: sponsorForm.value.logo_url ? sponsorForm.value.logo_url.trim() : null,
+    website_url: sponsorForm.value.website_url ? sponsorForm.value.website_url.trim() : null
+  };
 
   try {
     if (editingSponsor.value) {
@@ -1316,7 +1432,7 @@ const handleSaveSponsor = async () => {
     }
   } catch (err) {
     console.error('Erreur Supabase sponsors :', err);
-    triggerToast(`Erreur : ${err.message || 'Impossible d\'enregistrer le sponsor'}`);
+    triggerToast(`Erreur : ${err.message || "Impossible d'enregistrer le sponsor"}`);
   }
 };
 
@@ -1476,6 +1592,7 @@ const moveProgramItem = async (index, direction) => {
   }
   triggerToast('Ordre du programme mis à jour !');
 };
+
 // ================= GESTION DES PHOTOS (PÔLE ANIMATION) & AFFICHAGE SITE ================= //
 const eventPhotos = ref([]);
 const showPhotoSection = ref(false);
@@ -1485,7 +1602,6 @@ const newPhotoCategory = ref('course');
 const newPhotoBibs = ref('');
 const adminPhotoBibFilter = ref('');
 
-// Édition rapide des dossards / légende d'une photo déjà déposée
 const editingPhoto = ref(null);
 const editPhotoForm = ref({ caption: '', category: 'course', bibsText: '' });
 
@@ -1496,7 +1612,6 @@ const photoCategories = [
   { id: 'benevoles', label: 'Bénévoles & Coulisses' }
 ];
 
-// Convertit une saisie "12, 45 108" en tableau ['12', '45', '108'] sans doublons
 const parseBibNumbers = (rawText) => {
   if (!rawText) return [];
   const items = rawText
@@ -1637,6 +1752,7 @@ const deleteEventPhoto = async (photo) => {
     triggerToast('Photo supprimée.');
   }
 };
+
 // ================= GESTION VILLAGE SOLIDAIRE (GESTION SITE) ================= //
 const villageItems = ref([]);
 const showVillageModal = ref(false);
@@ -1788,7 +1904,7 @@ const handleVillageImageUpload = async (event) => {
 
 const saveVillageItem = async () => {
   if (!villageForm.value.title.trim()) {
-    triggerToast('Le titre du stand ou de l’animation est obligatoire.');
+    triggerToast("Le titre du stand ou de l'animation est obligatoire.");
     return;
   }
 
@@ -1869,10 +1985,13 @@ const moveVillageItem = async (index, direction) => {
 };
 
 onMounted(async () => {
+  const timeout = setTimeout(() => {
+    authLoading.value = false;
+  }, 1500);
+
   try {
     const { data, error } = await supabase.auth.getSession();
     if (error) {
-      await supabase.auth.signOut();
       user.value = null;
     } else {
       user.value = data?.session?.user || null;
@@ -1882,15 +2001,14 @@ onMounted(async () => {
       await fetchProfileAndData();
     }
   } catch (err) {
-    console.error('Erreur initialisation session :', err);
+    console.error('Erreur session :', err);
     user.value = null;
   } finally {
+    clearTimeout(timeout);
     authLoading.value = false;
   }
 });
 </script>
-
-
 <template>
   <div v-if="authLoading" class="min-h-screen flex items-center justify-center bg-slate-100">
     <i class="fa-solid fa-circle-notch fa-spin text-3xl text-emerald-600"></i>
@@ -1985,8 +2103,8 @@ onMounted(async () => {
       </div>
 
       <!-- BARRE D'ONGLETS CLASSIQUE SUR ORDINATEUR UNIQUEMENT (hidden md:block) -->
-      <nav class="hidden md:block border-b border-slate-300/80 mb-8 overflow-hidden">
-        <div class="flex items-center gap-6 -mb-px flex-wrap">
+      <nav class="hidden md:block border-b border-slate-300/80 mb-8">
+        <div class="flex items-center gap-x-6 gap-y-2 -mb-px flex-wrap">
           <button
             v-if="canAccessTab('poles')"
             @click="currentTab = 'poles'"
@@ -2077,6 +2195,7 @@ onMounted(async () => {
             <i class="fa-solid fa-hand-holding-dollar text-xs"></i>
             <span>Actualiser Cagnotte</span>
           </button>
+
           <button
             v-if="canAccessTab('photos')"
             @click="currentTab = 'photos'"
@@ -2086,6 +2205,7 @@ onMounted(async () => {
             <i class="fa-solid fa-camera text-xs"></i>
             <span>Photos ({{ eventPhotos.length }})</span>
           </button>
+
           <!-- ONGLET EXCLUSIF PRÉSIDENT / VICE-PRÉSIDENTE : GESTION SITE -->
           <button
             v-if="canAccessTab('gestion_site')"
@@ -2228,6 +2348,7 @@ onMounted(async () => {
                 <i class="fa-solid fa-hand-holding-dollar w-4 text-center"></i>
                 <span>Actualiser Cagnotte</span>
               </button>
+
               <button
                 v-if="canAccessTab('photos')"
                 @click="selectAdminTab('photos')"
@@ -2242,6 +2363,7 @@ onMounted(async () => {
                   {{ eventPhotos.length }}
                 </span>
               </button>
+
               <!-- ONGLET EXCLUSIF PRÉSIDENT / VICE-PRÉSIDENTE : GESTION SITE -->
               <button
                 v-if="canAccessTab('gestion_site')"
@@ -2288,7 +2410,7 @@ onMounted(async () => {
             <h2 class="text-xl font-black text-slate-900 capitalize flex items-center gap-2">
               <span>Pôle {{ allPoles.find(p => p.id === selectedPole)?.label }}</span>
             </h2>
-            <p class="text-xs text-slate-500">Cliquez sur un post-it pour ajouter ou cocher ses étapes.</p>
+            <p class="text-xs text-slate-500">Cliquez sur un post-it pour modifier ses infos, étapes, date et commentaires.</p>
           </div>
           <button 
             @click="openCreateTask('sujet')"
@@ -2320,7 +2442,7 @@ onMounted(async () => {
                 :key="task.id"
                 draggable="true"
                 @dragstart="onDragStart($event, task)"
-                @click="openDetail(task)"
+                @click="openTaskModal(task)"
                 :class="['bg-white rounded-xl p-4 border-2 shadow-xs hover:shadow-md transition cursor-grab active:cursor-grabbing relative group', task.border_color || 'border-slate-200']"
               >
                 <div class="flex items-start justify-between gap-2 mb-2">
@@ -2333,10 +2455,10 @@ onMounted(async () => {
                   <span v-else class="text-[10px] italic text-slate-400">Non assigné</span>
 
                   <div class="flex items-center gap-1 opacity-80 group-hover:opacity-100">
-                    <button @click.stop="openEditTask(task)" class="p-1 text-slate-400 hover:text-emerald-700 cursor-pointer">
+                    <button @click.stop="openTaskModal(task)" class="p-1 text-slate-400 hover:text-emerald-700 cursor-pointer" title="Ouvrir / Modifier">
                       <i class="fa-solid fa-pen text-[11px]"></i>
                     </button>
-                    <button @click.stop="deleteTask(task.id)" class="p-1 text-slate-400 hover:text-rose-600 cursor-pointer">
+                    <button @click.stop="deleteTask(task.id)" class="p-1 text-slate-400 hover:text-rose-600 cursor-pointer" title="Supprimer">
                       <i class="fa-solid fa-trash text-[11px]"></i>
                     </button>
                   </div>
@@ -2363,12 +2485,21 @@ onMounted(async () => {
                   </div>
                 </div>
 
-                <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+                <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400 gap-2">
                   <span class="hover:text-emerald-700 font-semibold flex items-center gap-1">
                     <i class="fa-regular fa-comment-dots text-xs"></i>
                     <span>{{ comments.filter(c => c.task_id === task.id).length }} avis</span>
                   </span>
-                  <span class="text-[10px]">{{ new Date(task.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) }}</span>
+
+                  <span
+                    v-if="task.due_date"
+                    :class="isDueDateOverdue(task) ? 'bg-rose-50 text-rose-700 border-rose-200 font-bold' : 'bg-slate-100 text-slate-600 border-slate-200 font-semibold'"
+                    class="px-2 py-0.5 rounded-md border text-[10px] font-mono flex items-center gap-1"
+                    title="Échéance"
+                  >
+                    <i class="fa-regular fa-calendar text-[9px]"></i>
+                    <span>{{ formatDueDate(task.due_date) }}</span>
+                  </span>
                 </div>
               </div>
 
@@ -3169,7 +3300,7 @@ onMounted(async () => {
                     </button>
                     <button 
                       @click="handleSponsorResponse(req, 'abandon')"
-                      class="px-2 py-1 text-[11px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition cursor-pointer"
+                      class="px-2.5 py-1 text-[11px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition cursor-pointer"
                     >
                       <span>Abandonner</span>
                     </button>
@@ -3188,7 +3319,7 @@ onMounted(async () => {
                   <div v-else class="flex items-center justify-end gap-1.5">
                     <button 
                       @click="handleSponsorResponse(req, 'accepte_recherche')"
-                      class="px-2 py-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition cursor-pointer"
+                      class="px-2.5 py-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition cursor-pointer"
                     >
                       Retenter la recherche
                     </button>
@@ -3209,26 +3340,27 @@ onMounted(async () => {
       <!-- ================= VUE GESTION SITE (PRÉSIDENT / VICE-PRÉSIDENTE UNIQUEMENT) ================= -->
       <div v-if="currentTab === 'gestion_site' && canAccessTab('gestion_site')" class="space-y-8">
         <!-- Bloc 0 : Visibilité de la Galerie Photos sur le site -->
-<div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex items-center justify-between flex-wrap gap-4">
-  <div>
-    <h3 class="text-base font-black text-slate-900 flex items-center gap-2">
-      <i class="fa-solid fa-camera-retro text-emerald-600"></i>
-      <span>Affichage de la section Galerie Photos sur le site</span>
-    </h3>
-    <p class="text-xs text-slate-500 mt-0.5">
-      Activez cette option après la course pour rendre visibles les photos déposées par le Pôle Animation ({{ eventPhotos.length }} photo(s) prête(s)).
-    </p>
-  </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex items-center justify-between flex-wrap gap-4">
+          <div>
+            <h3 class="text-base font-black text-slate-900 flex items-center gap-2">
+              <i class="fa-solid fa-camera-retro text-emerald-600"></i>
+              <span>Affichage de la section Galerie Photos sur le site</span>
+            </h3>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Activez cette option après la course pour rendre visibles les photos déposées par le Pôle Animation ({{ eventPhotos.length }} photo(s) prête(s)).
+            </p>
+          </div>
 
-  <button
-    @click="togglePhotoSectionVisibility"
-    :class="showPhotoSection ? 'bg-emerald-700 hover:bg-emerald-800 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-700'"
-    class="px-5 py-2.5 rounded-xl font-bold text-xs transition cursor-pointer flex items-center gap-2 shadow-2xs"
-  >
-    <i :class="showPhotoSection ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash'"></i>
-    <span>{{ showPhotoSection ? 'Section visible sur le site' : 'Section masquée (cliquez pour activer)' }}</span>
-  </button>
-</div>
+          <button
+            @click="togglePhotoSectionVisibility"
+            :class="showPhotoSection ? 'bg-emerald-700 hover:bg-emerald-800 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-700'"
+            class="px-5 py-2.5 rounded-xl font-bold text-xs transition cursor-pointer flex items-center gap-2 shadow-2xs"
+          >
+            <i :class="showPhotoSection ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash'"></i>
+            <span>{{ showPhotoSection ? 'Section visible sur le site' : 'Section masquée (cliquez pour activer)' }}</span>
+          </button>
+        </div>
+
         <!-- Bloc 1 : Lien HelloAsso -->
         <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
           <h3 class="text-base font-black text-slate-900 flex items-center gap-2 mb-1">
@@ -3794,196 +3926,198 @@ onMounted(async () => {
           </button>
         </div>
       </div>
+
       <!-- ================= VUE DÉPÔT PHOTOS (PÔLE ANIMATION & DIRECTION) ================= -->
-<div v-if="currentTab === 'photos' && canAccessTab('photos')" class="space-y-6">
-  <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5">
-    <div class="flex items-center justify-between flex-wrap gap-3">
-      <div>
-        <h2 class="text-xl font-black text-slate-900 flex items-center gap-2">
-          <i class="fa-solid fa-camera text-emerald-600"></i>
-          <span>Dépôt des Photos de l'Événement</span>
-        </h2>
-        <p class="text-xs text-slate-500 mt-0.5">
-          Renseignez les numéros de dossards visibles (séparés par une virgule ou un espace) pour permettre aux coureurs de se retrouver.
-        </p>
-      </div>
+      <div v-if="currentTab === 'photos' && canAccessTab('photos')" class="space-y-6">
+        <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5">
+          <div class="flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <h2 class="text-xl font-black text-slate-900 flex items-center gap-2">
+                <i class="fa-solid fa-camera text-emerald-600"></i>
+                <span>Dépôt des Photos de l'Événement</span>
+              </h2>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Renseignez les numéros de dossards visibles (séparés par une virgule ou un espace) pour permettre aux coureurs de se retrouver.
+              </p>
+            </div>
 
-      <span
-        :class="showPhotoSection ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-amber-50 text-amber-800 border-amber-200'"
-        class="px-3 py-1.5 rounded-xl text-[11px] font-bold border flex items-center gap-1.5"
-      >
-        <i :class="showPhotoSection ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash'"></i>
-        <span>{{ showPhotoSection ? 'Galerie visible sur le site' : 'Galerie masquée sur le site' }}</span>
-      </span>
-    </div>
+            <span
+              :class="showPhotoSection ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-amber-50 text-amber-800 border-amber-200'"
+              class="px-3 py-1.5 rounded-xl text-[11px] font-bold border flex items-center gap-1.5"
+            >
+              <i :class="showPhotoSection ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash'"></i>
+              <span>{{ showPhotoSection ? 'Galerie visible sur le site' : 'Galerie masquée sur le site' }}</span>
+            </span>
+          </div>
 
-    <!-- Formulaire d'envoi -->
-    <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200 grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
-      <div class="md:col-span-3">
-        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Catégorie</label>
-        <select v-model="newPhotoCategory" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white">
-          <option v-for="cat in photoCategories" :key="cat.id" :value="cat.id">{{ cat.label }}</option>
-        </select>
-      </div>
+          <!-- Formulaire d'envoi -->
+          <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200 grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+            <div class="md:col-span-3">
+              <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Catégorie</label>
+              <select v-model="newPhotoCategory" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                <option v-for="cat in photoCategories" :key="cat.id" :value="cat.id">{{ cat.label }}</option>
+              </select>
+            </div>
 
-      <div class="md:col-span-3">
-        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">N° Dossards (optionnel)</label>
-        <input
-          v-model="newPhotoBibs"
-          type="text"
-          placeholder="Ex. 14, 89, 204"
-          class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono bg-white outline-none focus:border-emerald-600"
-        />
-      </div>
+            <div class="md:col-span-3">
+              <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">N° Dossards (optionnel)</label>
+              <input
+                v-model="newPhotoBibs"
+                type="text"
+                placeholder="Ex. 14, 89, 204"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono bg-white outline-none focus:border-emerald-600"
+              />
+            </div>
 
-      <div class="md:col-span-3">
-        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Légende (optionnel)</label>
-        <input
-          v-model="newPhotoCaption"
-          type="text"
-          placeholder="Ex. Arrivée 10 km..."
-          class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white outline-none focus:border-emerald-600"
-        />
-      </div>
+            <div class="md:col-span-3">
+              <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Légende (optionnel)</label>
+              <input
+                v-model="newPhotoCaption"
+                type="text"
+                placeholder="Ex. Arrivée 10 km..."
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white outline-none focus:border-emerald-600"
+              />
+            </div>
 
-      <div class="md:col-span-3">
-        <label class="w-full py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-2 shadow-xs">
-          <i :class="uploadingPhotos ? 'fa-solid fa-circle-notch fa-spin' : 'fa-solid fa-cloud-arrow-up'"></i>
-          <span>{{ uploadingPhotos ? 'Envoi...' : 'Choisir des photos' }}</span>
-          <input
-            type="file"
-            accept="image/*"
-            multiple
-            :disabled="uploadingPhotos"
-            @change="handlePhotoFilesUpload"
-            class="hidden"
-          />
-        </label>
-      </div>
-    </div>
+            <div class="md:col-span-3">
+              <label class="w-full py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-2 shadow-xs">
+                <i :class="uploadingPhotos ? 'fa-solid fa-circle-notch fa-spin' : 'fa-solid fa-cloud-arrow-up'"></i>
+                <span>{{ uploadingPhotos ? 'Envoi...' : 'Choisir des photos' }}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  :disabled="uploadingPhotos"
+                  @change="handlePhotoFilesUpload"
+                  class="hidden"
+                />
+              </label>
+            </div>
+          </div>
 
-    <!-- Barre de filtre rapide dans l'admin -->
-    <div v-if="eventPhotos.length > 0" class="flex items-center justify-between flex-wrap gap-3 pt-1">
-      <span class="text-xs font-bold text-slate-600">
-        {{ filteredAdminPhotos.length }} photo(s) affichée(s)
-      </span>
-      <div class="relative w-full sm:w-64">
-        <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs absolute left-3 top-1/2 -translate-y-1/2"></i>
-        <input
-          v-model="adminPhotoBibFilter"
-          type="text"
-          placeholder="Filtrer par dossard ou légende..."
-          class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
-        />
-      </div>
-    </div>
+          <!-- Barre de filtre rapide dans l'admin -->
+          <div v-if="eventPhotos.length > 0" class="flex items-center justify-between flex-wrap gap-3 pt-1">
+            <span class="text-xs font-bold text-slate-600">
+              {{ filteredAdminPhotos.length }} photo(s) affichée(s)
+            </span>
+            <div class="relative w-full sm:w-64">
+              <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs absolute left-3 top-1/2 -translate-y-1/2"></i>
+              <input
+                v-model="adminPhotoBibFilter"
+                type="text"
+                placeholder="Filtrer par dossard ou légende..."
+                class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
+              />
+            </div>
+          </div>
 
-    <!-- Grille des photos déposées -->
-    <div v-if="filteredAdminPhotos.length > 0" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 pt-1">
-      <div
-        v-for="photo in filteredAdminPhotos"
-        :key="photo.id"
-        class="group relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 aspect-square shadow-2xs"
-      >
-        <img :src="photo.image_url" :alt="photo.caption || 'Photo'" class="w-full h-full object-cover" />
+          <!-- Grille des photos déposées -->
+          <div v-if="filteredAdminPhotos.length > 0" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 pt-1">
+            <div
+              v-for="photo in filteredAdminPhotos"
+              :key="photo.id"
+              class="group relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 aspect-square shadow-2xs"
+            >
+              <img :src="photo.image_url" :alt="photo.caption || 'Photo'" class="w-full h-full object-cover" />
 
-        <!-- Badges dossards en haut à gauche -->
-        <div v-if="photo.bib_numbers && photo.bib_numbers.length > 0" class="absolute top-2 left-2 flex flex-wrap gap-1 max-w-[65%]">
-          <span
-            v-for="bib in photo.bib_numbers.slice(0, 3)"
-            :key="bib"
-            class="px-1.5 py-0.5 rounded bg-black/75 text-white font-mono font-bold text-[9px]"
-          >
-            #{{ bib }}
-          </span>
-          <span v-if="photo.bib_numbers.length > 3" class="px-1.5 py-0.5 rounded bg-black/75 text-white font-mono text-[9px]">
-            +{{ photo.bib_numbers.length - 3 }}
-          </span>
+              <!-- Badges dossards en haut à gauche -->
+              <div v-if="photo.bib_numbers && photo.bib_numbers.length > 0" class="absolute top-2 left-2 flex flex-wrap gap-1 max-w-[65%]">
+                <span
+                  v-for="bib in photo.bib_numbers.slice(0, 3)"
+                  :key="bib"
+                  class="px-1.5 py-0.5 rounded bg-black/75 text-white font-mono font-bold text-[9px]"
+                >
+                  #{{ bib }}
+                </span>
+                <span v-if="photo.bib_numbers.length > 3" class="px-1.5 py-0.5 rounded bg-black/75 text-white font-mono text-[9px]">
+                  +{{ photo.bib_numbers.length - 3 }}
+                </span>
+              </div>
+
+              <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5 text-white">
+                <span class="text-[9px] uppercase font-extrabold px-1.5 py-0.5 rounded bg-emerald-600">
+                  {{ photoCategories.find(c => c.id === photo.category)?.label || photo.category }}
+                </span>
+                <p v-if="photo.caption" class="text-[11px] font-medium truncate mt-1">{{ photo.caption }}</p>
+              </div>
+
+              <!-- Boutons Modifier dossards & Supprimer -->
+              <div class="absolute top-2 right-2 flex items-center gap-1">
+                <button
+                  @click="openEditPhoto(photo)"
+                  class="w-7 h-7 rounded-lg bg-white/95 hover:bg-emerald-600 text-slate-800 hover:text-white flex items-center justify-center transition cursor-pointer shadow-sm"
+                  title="Identifier les dossards / modifier"
+                >
+                  <i class="fa-solid fa-tag text-[11px]"></i>
+                </button>
+                <button
+                  @click="deleteEventPhoto(photo)"
+                  class="w-7 h-7 rounded-lg bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center transition cursor-pointer shadow-sm"
+                  title="Supprimer cette photo"
+                >
+                  <i class="fa-solid fa-trash text-[11px]"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div v-else class="text-center py-10 text-slate-400 text-xs italic border border-dashed border-slate-200 rounded-2xl">
+            Aucune photo trouvée.
+          </div>
         </div>
 
-        <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5 text-white">
-          <span class="text-[9px] uppercase font-extrabold px-1.5 py-0.5 rounded bg-emerald-600">
-            {{ photoCategories.find(c => c.id === photo.category)?.label || photo.category }}
-          </span>
-          <p v-if="photo.caption" class="text-[11px] font-medium truncate mt-1">{{ photo.caption }}</p>
-        </div>
+        <!-- MODALE D'IDENTIFICATION DES DOSSARDS SUR UNE PHOTO -->
+        <div v-if="editingPhoto" @click.self="editingPhoto = null" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl relative space-y-4">
+            <button @click="editingPhoto = null" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 cursor-pointer">
+              <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
 
-        <!-- Boutons Modifier dossards & Supprimer -->
-        <div class="absolute top-2 right-2 flex items-center gap-1">
-          <button
-            @click="openEditPhoto(photo)"
-            class="w-7 h-7 rounded-lg bg-white/95 hover:bg-emerald-600 text-slate-800 hover:text-white flex items-center justify-center transition cursor-pointer shadow-sm"
-            title="Identifier les dossards / modifier"
-          >
-            <i class="fa-solid fa-tag text-[11px]"></i>
-          </button>
-          <button
-            @click="deleteEventPhoto(photo)"
-            class="w-7 h-7 rounded-lg bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center transition cursor-pointer shadow-sm"
-            title="Supprimer cette photo"
-          >
-            <i class="fa-solid fa-trash text-[11px]"></i>
-          </button>
-        </div>
-      </div>
-    </div>
+            <h3 class="text-lg font-black text-slate-900">Identifier les dossards</h3>
 
-    <div v-else class="text-center py-10 text-slate-400 text-xs italic border border-dashed border-slate-200 rounded-2xl">
-      Aucune photo trouvée.
-    </div>
-  </div>
+            <div class="w-full h-48 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
+              <img :src="editingPhoto.image_url" alt="Aperçu" class="w-full h-full object-contain" />
+            </div>
 
-  <!-- MODALE D'IDENTIFICATION DES DOSSARDS SUR UNE PHOTO -->
-  <div v-if="editingPhoto" @click.self="editingPhoto = null" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl relative space-y-4">
-      <button @click="editingPhoto = null" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 cursor-pointer">
-        <i class="fa-solid fa-xmark text-lg"></i>
-      </button>
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Numéros de dossards présents</label>
+              <input
+                v-model="editPhotoForm.bibsText"
+                type="text"
+                placeholder="Ex. 12, 45, 108, 312"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono outline-none focus:border-emerald-600"
+              />
+              <p class="text-[10px] text-slate-400 mt-1">Séparez chaque numéro par une virgule ou un espace.</p>
+            </div>
 
-      <h3 class="text-lg font-black text-slate-900">Identifier les dossards</h3>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Catégorie</label>
+                <select v-model="editPhotoForm.category" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                  <option v-for="cat in photoCategories" :key="cat.id" :value="cat.id">{{ cat.label }}</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Légende</label>
+                <input
+                  v-model="editPhotoForm.caption"
+                  type="text"
+                  placeholder="Optionnel"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
+                />
+              </div>
+            </div>
 
-      <div class="w-full h-48 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
-        <img :src="editingPhoto.image_url" alt="Aperçu" class="w-full h-full object-contain" />
-      </div>
-
-      <div>
-        <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Numéros de dossards présents</label>
-        <input
-          v-model="editPhotoForm.bibsText"
-          type="text"
-          placeholder="Ex. 12, 45, 108, 312"
-          class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono outline-none focus:border-emerald-600"
-        />
-        <p class="text-[10px] text-slate-400 mt-1">Séparez chaque numéro par une virgule ou un espace.</p>
-      </div>
-
-      <div class="grid grid-cols-2 gap-3">
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Catégorie</label>
-          <select v-model="editPhotoForm.category" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
-            <option v-for="cat in photoCategories" :key="cat.id" :value="cat.id">{{ cat.label }}</option>
-          </select>
-        </div>
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Légende</label>
-          <input
-            v-model="editPhotoForm.caption"
-            type="text"
-            placeholder="Optionnel"
-            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
-          />
+            <button
+              @click="saveEditedPhoto"
+              class="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition cursor-pointer"
+            >
+              Enregistrer les dossards
+            </button>
+          </div>
         </div>
       </div>
 
-      <button
-        @click="saveEditedPhoto"
-        class="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition cursor-pointer"
-      >
-        Enregistrer les dossards
-      </button>
-    </div>
-  </div>
-</div>
       <!-- ================= VUE FAQ ================= -->
       <div v-if="currentTab === 'faq' && canAccessTab('faq')" class="space-y-4">
         <div class="flex justify-between items-center">
@@ -4269,183 +4403,277 @@ onMounted(async () => {
     </div>
   </div>
 
-  <!-- MODALE : CRÉATION / ÉDITION DE POST-IT -->
-  <div v-if="showTaskModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl relative">
-      <button @click="showTaskModal = false" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 cursor-pointer">
+  <!-- MODALE UNIFIÉE : POST-IT, DATE, ÉTAPES & COMMENTAIRES -->
+  <div v-if="showTaskModal" @click.self="showTaskModal = false" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-4xl w-full p-6 sm:p-7 shadow-2xl relative flex flex-col max-h-[92vh]">
+      <button @click="showTaskModal = false" class="absolute top-5 right-5 text-slate-400 hover:text-slate-600 cursor-pointer">
         <i class="fa-solid fa-xmark text-lg"></i>
       </button>
 
-      <h3 class="text-lg font-black text-slate-900 mb-1">
-        {{ editingTask ? 'Modifier le Post-it' : 'Nouveau Post-it' }}
-      </h3>
-      <p class="text-xs text-slate-500 mb-4">Pôle : <strong class="capitalize text-emerald-700">{{ selectedPole }}</strong></p>
-
-      <div class="space-y-3.5">
+      <div class="border-b border-slate-100 pb-3 mb-5 pr-8 flex items-center justify-between flex-wrap gap-2">
         <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Titre de l'action *</label>
-          <input v-model="taskForm.titre" required type="text" placeholder="Ex. Relancer la mairie pour le tracé" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-emerald-600" />
+          <span class="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded">
+            Pôle {{ selectedPole }}
+          </span>
+          <h3 class="text-xl font-black text-slate-900 mt-1.5">
+            {{ editingTask ? 'Fiche du Post-it' : 'Nouveau Post-it' }}
+          </h3>
         </div>
 
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">En charge</label>
-          <input v-model="taskForm.assigne_a" type="text" placeholder="Ex. Thomas, Lucie..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-emerald-600" />
-        </div>
-
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Colonne</label>
-          <select v-model="taskForm.status" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-emerald-600 bg-white">
-            <option v-for="c in columns" :key="c.id" :value="c.id">{{ c.label }}</option>
-          </select>
-        </div>
-
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1.5">Couleur du contour</label>
-          <div class="flex items-center gap-2 flex-wrap">
-            <button
-              v-for="color in postItColorOptions"
-              :key="color.id"
-              type="button"
-              @click="taskForm.border_color = color.id"
-              :class="[
-                color.colorClass,
-                taskForm.border_color === color.id ? 'ring-2 ring-emerald-600 ring-offset-2 scale-110' : 'opacity-70 hover:opacity-100',
-                'w-7 h-7 rounded-full border-2 transition transform cursor-pointer'
-              ]"
-              :title="color.label"
-            ></button>
-          </div>
-        </div>
-
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Description</label>
-          <textarea v-model="taskForm.description" rows="3" placeholder="Détails du sujet..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-emerald-600"></textarea>
-        </div>
-
-        <button 
-          @click="saveTask" 
-          :disabled="taskSaving"
-          class="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-sm transition cursor-pointer mt-2 flex items-center justify-center gap-2 shadow-sm"
+        <button
+          v-if="editingTask"
+          type="button"
+          @click="deleteTask(editingTask.id)"
+          class="text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-xl transition cursor-pointer flex items-center gap-1.5"
         >
-          <i v-if="taskSaving" class="fa-solid fa-circle-notch fa-spin"></i>
-          <span>{{ editingTask ? 'Mettre à jour le post-it' : 'Épingler le post-it' }}</span>
+          <i class="fa-solid fa-trash text-[11px]"></i>
+          <span>Supprimer le post-it</span>
         </button>
       </div>
-    </div>
-  </div>
 
-  <!-- MODALE DÉTAIL POST-IT -->
-  <div v-if="showDetailModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-7 shadow-2xl relative flex flex-col max-h-[90vh]">
-      <button @click="showDetailModal = false" class="absolute top-5 right-5 text-slate-400 hover:text-slate-600 cursor-pointer">
-        <i class="fa-solid fa-xmark text-lg"></i>
-      </button>
-
-      <div class="border-b border-slate-100 pb-3 mb-4 pr-6">
-        <span class="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded">
-          Pôle {{ currentTaskDetail?.pole }}
-        </span>
-        <h3 class="text-xl font-black text-slate-900 mt-2">{{ currentTaskDetail?.titre }}</h3>
-        <p v-if="currentTaskDetail?.assigne_a" class="text-xs text-slate-500 mt-0.5">
-          En charge : <strong class="text-slate-800">{{ currentTaskDetail?.assigne_a }}</strong>
-        </p>
-        <p v-if="currentTaskDetail?.description" class="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl mt-2 border border-slate-100">
-          {{ currentTaskDetail?.description }}
-        </p>
-      </div>
-
-      <div class="flex-1 overflow-y-auto space-y-6 pr-1">
-        <div>
-          <div class="flex items-center justify-between mb-2">
-            <h4 class="text-xs font-black uppercase text-slate-700 tracking-wider flex items-center gap-1.5">
-              <i class="fa-solid fa-list-check text-emerald-600"></i>
-              Étapes d'avancement ({{ currentTaskSteps.filter(s => s.completed).length }}/{{ currentTaskSteps.length }})
-            </h4>
-          </div>
-
-          <div class="flex gap-2 mb-3">
-            <input 
-              v-model="newStepTitle" 
-              @keyup.enter="addStep"
-              type="text" 
-              placeholder="Ajouter une étape au post-it (ex: Appel validé)..." 
-              class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
+      <!-- Contenu sur 2 colonnes : Infos à gauche | Étapes & Commentaires à droite -->
+      <div class="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-6 pr-1">
+        
+        <!-- COLONNE GAUCHE : Titre, Description, Responsable, Date, Colonne, Couleur -->
+        <div class="lg:col-span-6 space-y-3.5">
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Titre de l'action *</label>
+            <input
+              v-model="taskForm.titre"
+              required
+              type="text"
+              placeholder="Ex. Relancer la mairie pour le tracé"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold outline-none focus:border-emerald-600"
             />
-            <button 
-              @click="addStep" 
-              class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition cursor-pointer"
-            >
-              Ajouter
-            </button>
           </div>
 
-          <div class="space-y-1.5">
-            <div 
-              v-for="st in currentTaskSteps" 
-              :key="st.id" 
-              class="flex items-center justify-between p-2.5 rounded-xl border transition group"
-              :class="st.completed ? 'bg-slate-50 border-slate-200 text-slate-400 line-through' : 'bg-white border-slate-200 text-slate-800'"
-            >
-              <label class="flex items-center gap-2.5 flex-1 cursor-pointer select-none text-xs">
-                <input 
-                  type="checkbox" 
-                  :checked="st.completed" 
-                  @change="toggleStep(st)"
-                  class="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500 cursor-pointer"
-                />
-                <span>{{ st.titre }}</span>
-              </label>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">En charge</label>
+              <input
+                v-model="taskForm.assigne_a"
+                type="text"
+                placeholder="Ex. Thomas, Lucie..."
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
+              />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Date / Échéance</label>
+              <input
+                v-model="taskForm.due_date"
+                type="date"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono outline-none focus:border-emerald-600 bg-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Colonne</label>
+            <select v-model="taskForm.status" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold outline-none focus:border-emerald-600 bg-white">
+              <option v-for="c in columns" :key="c.id" :value="c.id">{{ c.label }}</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1.5">Couleur du contour</label>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button
+                v-for="color in postItColorOptions"
+                :key="color.id"
+                type="button"
+                @click="taskForm.border_color = color.id"
+                :class="[
+                  color.colorClass,
+                  taskForm.border_color === color.id ? 'ring-2 ring-emerald-600 ring-offset-2 scale-110' : 'opacity-70 hover:opacity-100',
+                  'w-7 h-7 rounded-full border-2 transition transform cursor-pointer'
+                ]"
+                :title="color.label"
+              ></button>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Description</label>
+            <textarea
+              v-model="taskForm.description"
+              rows="4"
+              placeholder="Détails du sujet..."
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs leading-relaxed outline-none focus:border-emerald-600"
+            ></textarea>
+          </div>
+        </div>
+
+        <!-- COLONNE DROITE : Étapes & Commentaires modifiables/supprimables -->
+        <div class="lg:col-span-6 space-y-5 lg:border-l lg:border-slate-100 lg:pl-6">
+          
+          <!-- Section Étapes -->
+          <div>
+            <h4 class="text-xs font-black uppercase text-slate-700 tracking-wider flex items-center gap-1.5 mb-2">
+              <i class="fa-solid fa-list-check text-emerald-600"></i>
+              <span>Étapes ({{ activeModalSteps.filter(s => s.completed).length }}/{{ activeModalSteps.length }})</span>
+            </h4>
+
+            <div class="flex gap-2 mb-2.5">
+              <input 
+                v-model="newStepTitle" 
+                @keyup.enter.prevent="addStep"
+                type="text" 
+                placeholder="Ajouter une étape..." 
+                class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
+              />
               <button 
-                @click="deleteStep(st.id)" 
-                class="text-slate-300 hover:text-rose-600 opacity-0 group-hover:opacity-100 transition p-1 cursor-pointer"
+                type="button"
+                @click="addStep" 
+                class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition cursor-pointer"
               >
-                <i class="fa-solid fa-trash text-[11px]"></i>
+                Ajouter
               </button>
             </div>
 
-            <div v-if="currentTaskSteps.length === 0" class="text-center py-3 text-slate-400 text-xs italic">
-              Aucune étape définie pour ce post-it.
-            </div>
-          </div>
-        </div>
-
-        <div class="pt-4 border-t border-slate-100">
-          <h4 class="text-xs font-black uppercase text-slate-700 tracking-wider mb-2 flex items-center gap-1.5">
-            <i class="fa-regular fa-comments text-emerald-600"></i>
-            Commentaires & avis ({{ currentTaskComments.length }})
-          </h4>
-
-          <div class="space-y-2 mb-3">
-            <div v-for="c in currentTaskComments" :key="c.id" class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-              <div class="flex items-center justify-between font-bold text-slate-800 mb-1">
-                <span class="text-emerald-800 font-extrabold">{{ c.auteur }}</span>
-                <span class="text-[10px] text-slate-400 font-normal">
-                  {{ new Date(c.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) }}
-                </span>
+            <div class="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+              <div 
+                v-for="st in activeModalSteps" 
+                :key="st.id" 
+                class="flex items-center justify-between p-2 rounded-xl border transition group"
+                :class="st.completed ? 'bg-slate-50 border-slate-200 text-slate-400 line-through' : 'bg-white border-slate-200 text-slate-800'"
+              >
+                <label class="flex items-center gap-2.5 flex-1 cursor-pointer select-none text-xs">
+                  <input 
+                    type="checkbox" 
+                    :checked="st.completed" 
+                    @change="toggleStep(st)"
+                    class="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500 cursor-pointer"
+                  />
+                  <span>{{ st.titre }}</span>
+                </label>
+                <button 
+                  type="button"
+                  @click="deleteStep(st.id)" 
+                  class="text-slate-300 hover:text-rose-600 transition p-1 cursor-pointer"
+                  title="Supprimer l'étape"
+                >
+                  <i class="fa-solid fa-trash text-[11px]"></i>
+                </button>
               </div>
-              <p class="text-slate-600 whitespace-pre-wrap leading-relaxed">{{ c.commentaire }}</p>
-            </div>
-            <div v-if="currentTaskComments.length === 0" class="text-center py-4 text-slate-400 text-xs italic">
-              Aucun avis pour l'instant.
+
+              <div v-if="activeModalSteps.length === 0" class="text-center py-2.5 text-slate-400 text-xs italic bg-slate-50 rounded-xl">
+                Aucune étape définie.
+              </div>
             </div>
           </div>
 
-          <div class="flex gap-2">
-            <input 
-              v-model="newComment" 
-              @keyup.enter="addComment"
-              type="text" 
-              placeholder="Écrire une remarque..." 
-              class="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
-            />
-            <button 
-              @click="addComment" 
-              class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer transition"
-            >
-              Envoyer
-            </button>
+          <!-- Section Commentaires (Ajout, Modification, Suppression) -->
+          <div class="pt-4 border-t border-slate-100">
+            <h4 class="text-xs font-black uppercase text-slate-700 tracking-wider mb-2 flex items-center gap-1.5">
+              <i class="fa-regular fa-comments text-emerald-600"></i>
+              <span>Commentaires & avis ({{ activeModalComments.length }})</span>
+            </h4>
+
+            <div class="space-y-2 mb-3 max-h-48 overflow-y-auto pr-1">
+              <div v-for="c in activeModalComments" :key="c.id" class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs group">
+                <div class="flex items-center justify-between font-bold text-slate-800 mb-1 gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="text-emerald-800 font-extrabold">{{ c.auteur }}</span>
+                    <span class="text-[10px] text-slate-400 font-normal">
+                      {{ new Date(c.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) }}
+                    </span>
+                  </div>
+
+                  <!-- Actions Modifier / Supprimer le commentaire -->
+                  <div v-if="editingCommentId !== c.id" class="flex items-center gap-1">
+                    <button
+                      type="button"
+                      @click="startEditComment(c)"
+                      class="p-1 text-slate-400 hover:text-emerald-700 cursor-pointer"
+                      title="Modifier le commentaire"
+                    >
+                      <i class="fa-solid fa-pen text-[10px]"></i>
+                    </button>
+                    <button
+                      type="button"
+                      @click="deleteComment(c.id)"
+                      class="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                      title="Supprimer le commentaire"
+                    >
+                      <i class="fa-solid fa-trash text-[10px]"></i>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Mode édition du commentaire -->
+                <div v-if="editingCommentId === c.id" class="space-y-2 mt-1.5">
+                  <textarea
+                    v-model="editingCommentText"
+                    rows="2"
+                    class="w-full px-2.5 py-1.5 rounded-lg border border-emerald-500 bg-white text-xs outline-none"
+                  ></textarea>
+                  <div class="flex justify-end gap-1.5">
+                    <button
+                      type="button"
+                      @click="cancelEditComment"
+                      class="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-semibold text-slate-600 cursor-pointer"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="button"
+                      @click="saveEditedComment(c)"
+                      class="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Enregistrer
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Affichage normal du commentaire -->
+                <p v-else class="text-slate-600 whitespace-pre-wrap leading-relaxed">{{ c.commentaire }}</p>
+              </div>
+
+              <div v-if="activeModalComments.length === 0" class="text-center py-3 text-slate-400 text-xs italic bg-slate-50 rounded-xl">
+                Aucun avis pour l'instant.
+              </div>
+            </div>
+
+            <div class="flex gap-2">
+              <input 
+                v-model="newComment" 
+                @keyup.enter.prevent="addComment"
+                type="text" 
+                placeholder="Écrire une remarque..." 
+                class="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
+              />
+              <button 
+                type="button"
+                @click="addComment" 
+                class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl cursor-pointer transition"
+              >
+                Envoyer
+              </button>
+            </div>
           </div>
         </div>
+
+      </div>
+
+      <!-- Pied de modale : Enregistrer le post-it -->
+      <div class="pt-4 mt-5 border-t border-slate-200 flex items-center justify-end gap-3">
+        <button
+          type="button"
+          @click="showTaskModal = false"
+          class="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-50 cursor-pointer"
+        >
+          Fermer
+        </button>
+        <button 
+          type="button"
+          @click="saveTask" 
+          :disabled="taskSaving"
+          class="px-6 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition cursor-pointer flex items-center gap-2 shadow-sm"
+        >
+          <i v-if="taskSaving" class="fa-solid fa-circle-notch fa-spin"></i>
+          <span>{{ editingTask ? 'Enregistrer les modifications' : 'Épingler le post-it' }}</span>
+        </button>
       </div>
     </div>
   </div>
@@ -4699,9 +4927,9 @@ onMounted(async () => {
           <input v-model="sponsorForm.logo_url" type="url" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-emerald-600" />
         </div>
         <div>
-        <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Lien vers leur site ou page (optionnel)</label>
-        <input v-model="sponsorForm.website_url" type="url" placeholder="https://www.entreprise.fr" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-emerald-600" />
-      </div>
+          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Lien vers leur site ou page (optionnel)</label>
+          <input v-model="sponsorForm.website_url" type="url" placeholder="https://www.entreprise.fr" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-emerald-600" />
+        </div>
         <button @click="handleSaveSponsor" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm transition cursor-pointer">
           {{ editingSponsor ? 'Enregistrer' : 'Créer' }}
         </button>
