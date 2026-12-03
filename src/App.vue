@@ -8,6 +8,7 @@ import fondUrl from './assets/fond.png';
 import TopBanner from './components/layout/TopBanner.vue';
 import AppHeader from './components/layout/AppHeader.vue';
 import AppFooter from './components/layout/AppFooter.vue';
+import DocumentsSection from './components/sections/DocumentsSection.vue';
 
 // Sections du site
 import HeroSection from './components/sections/HeroSection.vue';
@@ -77,6 +78,7 @@ onMounted(() => {
           <PhotoSection/>
           <ContactSection />
           <FaqSection />
+          <DocumentsSection />
         </div>
       </div>
     </main>

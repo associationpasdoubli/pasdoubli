@@ -275,6 +275,9 @@ onBeforeUnmount(() => {
           <p class="text-slate-600 text-sm sm:text-base mt-2">
             Cliquez sur une épreuve pour consulter le parcours et les modalités d'inscription. Les horaires arrivent bientôt!
           </p>
+          <p class="text-slate-600 text-sm sm:text-base mt-2">
+            Retrouver  <a href="#documents" class="font-extrabold text-[#1f7a4c] underline hover:text-[#166534]">ici</a> l'ensemble des documents (règlement, droit à l'image, autorisation parentale, questionnaire de santé..)
+          </p>
         </div>
 
         <div class="space-y-12 select-none">
@@ -387,7 +390,7 @@ onBeforeUnmount(() => {
           </div>
 
         </div>
-
+        <!-- En-tête -->
         <!-- ENCART REDIRECTION HELLOASSO -->
         <div class="mt-12 bg-sky-50/90 border-[3px] border-[#1f7a4c] rounded-2xl p-6 flex flex-col sm:flex-row items-center justify-between gap-5 shadow-xs">
           <div class="text-center sm:text-left">

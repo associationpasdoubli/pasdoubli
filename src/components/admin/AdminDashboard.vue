@@ -796,7 +796,9 @@ const fetchProfileAndData = async () => {
 const loadPermittedData = async () => {
   loadPoleData();
   fetchMaterialRequests();
-
+  if (canAccessTab('documents') || isDirection.value) {
+  fetchEventDocuments();
+}
   if (isDirection.value) {
     fetchProgramAndSettings();
     fetchVillageItems();
@@ -847,7 +849,117 @@ const loadPoleData = async () => {
   const { data: commentsData } = await supabase.from('pole_task_comments').select('*').order('created_at', { ascending: true });
   if (commentsData) comments.value = commentsData;
 };
+// ================= GESTION DES DOCUMENTS OFFICIELS (RÈGLEMENT, DROIT IMAGE...) ================= //
+const eventDocuments = ref([]);
+const uploadingDocFile = ref(false);
+const savingDocument = ref(false);
 
+const docForm = ref({
+  title: '',
+  category: 'reglement',
+  description: '',
+  file_url: '',
+  external_url: ''
+});
+
+const docCategories = [
+  { id: 'reglement', label: 'Règlement de course' },
+  { id: 'droit_image', label: 'Droit à l’image' },
+  { id: 'autorisation', label: 'Autorisation / Certificat' },
+  { id: 'autre', label: 'Autre document' }
+];
+
+const fetchEventDocuments = async () => {
+  const { data } = await supabase
+    .from('event_documents')
+    .select('*')
+    .order('sort_order', { ascending: true })
+    .order('id', { ascending: true });
+  if (data) eventDocuments.value = data;
+};
+
+const handleDocFileUpload = async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+
+  uploadingDocFile.value = true;
+  try {
+    const ext = file.name.split('.').pop();
+    const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${ext}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from('event-documents')
+      .upload(fileName, file);
+
+    if (uploadError) throw uploadError;
+
+    const { data: pubData } = supabase.storage
+      .from('event-documents')
+      .getPublicUrl(fileName);
+
+    docForm.value.file_url = pubData.publicUrl;
+    if (!docForm.value.title.trim()) {
+      docForm.value.title = file.name.replace(/\.[^/.]+$/, '');
+    }
+    triggerToast('Fichier importé !');
+  } catch (err) {
+    console.error('Erreur upload document :', err);
+    triggerToast("Erreur lors de l'import du fichier (vérifiez le bucket 'event-documents').");
+  } finally {
+    uploadingDocFile.value = false;
+  }
+};
+
+const addEventDocument = async () => {
+  if (!docForm.value.title.trim()) {
+    triggerToast('Le titre du document est obligatoire.');
+    return;
+  }
+
+  savingDocument.value = true;
+  try {
+    const payload = {
+      title: docForm.value.title.trim(),
+      category: docForm.value.category,
+      description: docForm.value.description.trim() || null,
+      file_url: docForm.value.file_url.trim() || null,
+      external_url: docForm.value.external_url.trim() || null,
+      sort_order: eventDocuments.value.length + 1
+    };
+
+    const { data, error } = await supabase
+      .from('event_documents')
+      .insert([payload])
+      .select();
+
+    if (error) throw error;
+
+    if (data?.[0]) {
+      eventDocuments.value.push(data[0]);
+    }
+    docForm.value = { title: '', category: 'reglement', description: '', file_url: '', external_url: '' };
+    triggerToast('Document ajouté sur le site !');
+  } catch (err) {
+    console.error('Erreur ajout document :', err);
+    triggerToast("Erreur lors de l'ajout du document.");
+  } finally {
+    savingDocument.value = false;
+  }
+};
+
+const deleteEventDocument = async (doc) => {
+  if (!confirm(`Supprimer le document « ${doc.title} » ?`)) return;
+
+  const { error } = await supabase.from('event_documents').delete().eq('id', doc.id);
+  if (!error) {
+    const pathPart = doc.file_url?.split('/event-documents/')[1];
+    if (pathPart) {
+      await supabase.storage.from('event-documents').remove([pathPart]);
+    }
+    eventDocuments.value = eventDocuments.value.filter(d => d.id !== doc.id);
+    triggerToast('Document supprimé.');
+  }
+};
 // ================= GESTION MATÉRIEL, ARBITRAGE & DÉLÉGATION ================= //
 const fetchMaterialRequests = async () => {
   const { data } = await supabase
@@ -2155,7 +2267,7 @@ onMounted(async () => {
             <span>Besoins à sponsoriser ({{ sponsorMaterialRequests.length }})</span>
             <span v-if="sponsorMaterialRequests.filter(s => s.statut_sponsor === 'en_attente').length > 0" class="w-2 h-2 rounded-full bg-amber-500"></span>
           </button>
-
+          
           <button
             v-if="canAccessTab('messages')"
             @click="currentTab = 'messages'"
@@ -2216,6 +2328,15 @@ onMounted(async () => {
             <i class="fa-solid fa-sliders text-xs text-amber-500"></i>
             <span>Gestion Site</span>
           </button>
+          <button
+  v-if="canAccessTab('documents')"
+  @click="currentTab = 'documents'"
+  :class="currentTab === 'documents' ? 'text-emerald-700 border-b-2 border-emerald-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 border-b-2 border-transparent font-medium'"
+  class="pb-3.5 text-sm transition-all cursor-pointer flex items-center gap-2 select-none"
+>
+  <i class="fa-solid fa-file-lines text-xs"></i>
+  <span>Documents ({{ eventDocuments.length }})</span>
+</button>
         </div>
       </nav>
 
@@ -4117,7 +4238,125 @@ onMounted(async () => {
           </div>
         </div>
       </div>
+      <!-- ================= VUE DOCUMENTS OFFICIELS ================= -->
+<div v-if="currentTab === 'documents' && canAccessTab('documents')" class="space-y-6">
+  <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-6">
+    <div>
+      <h2 class="text-xl font-black text-slate-900 flex items-center gap-2">
+        <i class="fa-solid fa-file-lines text-emerald-600"></i>
+        <span>Documents & Règlements du Site</span>
+      </h2>
+      <p class="text-xs text-slate-500 mt-0.5">
+        Ajoutez ou supprimez le règlement, la charte droit à l'image ou tout autre document affiché en bas de page.
+      </p>
+    </div>
 
+    <!-- Formulaire d'ajout -->
+    <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Titre *</label>
+          <input
+            v-model="docForm.title"
+            type="text"
+            placeholder="Ex. Règlement de la course 2027"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none focus:border-emerald-600"
+          />
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Type de document</label>
+          <select v-model="docForm.category" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+            <option v-for="c in docCategories" :key="c.id" :value="c.id">{{ c.label }}</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Lien externe (optionnel)</label>
+          <input
+            v-model="docForm.external_url"
+            type="text"
+            placeholder="https://..."
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white outline-none focus:border-emerald-600"
+          />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+        <div class="md:col-span-7">
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Description courte (optionnel)</label>
+          <input
+            v-model="docForm.description"
+            type="text"
+            placeholder="Ex. Modalités d'inscription, certificat / PPS, autorisation photos..."
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white outline-none focus:border-emerald-600"
+          />
+        </div>
+
+        <div class="md:col-span-3">
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Fichier PDF / Image</label>
+          <label class="w-full py-2.5 px-3 bg-white hover:bg-emerald-50 text-emerald-800 border border-slate-300 font-bold text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-2">
+            <i :class="uploadingDocFile ? 'fa-solid fa-circle-notch fa-spin' : 'fa-solid fa-paperclip'"></i>
+            <span class="truncate">{{ uploadingDocFile ? 'Envoi...' : (docForm.file_url ? 'Fichier joint ✓' : 'Joindre un fichier') }}</span>
+            <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" :disabled="uploadingDocFile" @change="handleDocFileUpload" class="hidden" />
+          </label>
+        </div>
+
+        <div class="md:col-span-2 md:self-end">
+          <button
+            type="button"
+            @click="addEventDocument"
+            :disabled="savingDocument"
+            class="w-full py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl transition cursor-pointer shadow-xs"
+          >
+            {{ savingDocument ? '...' : 'Ajouter' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Liste des documents existants avec suppression -->
+    <div v-if="eventDocuments.length > 0" class="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden">
+      <div
+        v-for="doc in eventDocuments"
+        :key="doc.id"
+        class="p-4 bg-white hover:bg-slate-50 flex items-center justify-between gap-4 transition"
+      >
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase">
+              {{ docCategories.find(c => c.id === doc.category)?.label || doc.category }}
+            </span>
+            <h4 class="font-bold text-slate-900 text-sm">{{ doc.title }}</h4>
+          </div>
+          <p v-if="doc.description" class="text-xs text-slate-500 mt-0.5">{{ doc.description }}</p>
+          <a
+            v-if="doc.file_url || doc.external_url"
+            :href="doc.file_url || doc.external_url"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-[11px] font-semibold text-emerald-700 hover:underline inline-block mt-1"
+          >
+            Voir le lien / fichier
+          </a>
+        </div>
+
+        <button
+          type="button"
+          @click="deleteEventDocument(doc)"
+          class="p-2 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition cursor-pointer flex-shrink-0"
+          title="Supprimer ce document"
+        >
+          <i class="fa-solid fa-trash text-xs"></i>
+        </button>
+      </div>
+    </div>
+
+    <div v-else class="text-center py-8 text-slate-400 text-xs italic border border-dashed border-slate-200 rounded-2xl">
+      Aucun document publié pour le moment.
+    </div>
+  </div>
+</div>
       <!-- ================= VUE FAQ ================= -->
       <div v-if="currentTab === 'faq' && canAccessTab('faq')" class="space-y-4">
         <div class="flex justify-between items-center">
