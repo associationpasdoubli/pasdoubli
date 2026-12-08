@@ -166,7 +166,9 @@ const financialForms = ref({
     contact_role: '',
     partner_address: '',
     partner_siret: '',
-    amount: 0
+    amount: 0,
+    counterpart_pack: 'pack_supporter',
+    custom_counterpart: ''
   },
   attestation_don: {
     doc_number: 'DON-2027-001',
@@ -188,7 +190,9 @@ const financialForms = ref({
     partner_address: '',
     partner_siret: '',
     amount: 0,
-    material_details: ''
+    material_details: '',
+    counterpart_pack: 'pack_supporter',
+    custom_counterpart: ''
   }
 });
 
@@ -212,9 +216,18 @@ const openPreviewBeforeSubmit = (type) => {
     triggerToast('Veuillez renseigner le numéro du document et le nom du partenaire.');
     return;
   }
+
+  const resolvedCounterparts =
+    type === 'attestation_don'
+      ? ''
+      : f.counterpart_pack === 'autre'
+        ? (f.custom_counterpart?.trim() || '')
+        : (counterpartOptions.find(o => o.id === f.counterpart_pack)?.details || '');
+
   previewFinancialDoc.value = {
     ...f,
     doc_type: type,
+    counterparts_text: resolvedCounterparts,
     status: 'aperçu',
     validated_by: null
   };
@@ -226,6 +239,13 @@ const submitFinancialDocumentForValidation = async (type) => {
     triggerToast('Le numéro de document et le nom du partenaire sont obligatoires.');
     return;
   }
+
+  const resolvedCounterparts =
+    type === 'attestation_don'
+      ? null
+      : f.counterpart_pack === 'autre'
+        ? (f.custom_counterpart?.trim() || null)
+        : (counterpartOptions.find(o => o.id === f.counterpart_pack)?.details || null);
 
   savingFinancialDoc.value = true;
   try {
@@ -244,6 +264,8 @@ const submitFinancialDocumentForValidation = async (type) => {
       amount_words: f.amount_words?.trim() || null,
       payment_mode: f.payment_mode?.trim() || null,
       material_details: f.material_details?.trim() || null,
+      counterpart_pack: type === 'attestation_don' ? null : (f.counterpart_pack || null),
+      counterparts_text: resolvedCounterparts,
       created_by_role: userRoleTitle.value,
       status: isDirection.value ? 'valide' : 'en_attente_validation',
       validated_by: isDirection.value ? `Thomas Rodrigues (${userRoleTitle.value})` : null,
@@ -261,7 +283,6 @@ const submitFinancialDocumentForValidation = async (type) => {
       financialDocuments.value.unshift(data[0]);
     }
 
-    // Notifie la direction si créé par Sponsors ou Trésorerie
     if (!isDirection.value) {
       await supabase.from('notifications').insert([{
         target_pole: 'direction',
@@ -273,7 +294,6 @@ const submitFinancialDocumentForValidation = async (type) => {
     }
 
     previewFinancialDoc.value = null;
-    // Réinitialise le formulaire et incrémente le numéro suivant
     financialForms.value[type] = {
       ...financialForms.value[type],
       doc_number: getNextDocNumber(type),
@@ -285,7 +305,8 @@ const submitFinancialDocumentForValidation = async (type) => {
       partner_contact_info: '',
       amount: 0,
       amount_words: '',
-      material_details: ''
+      material_details: '',
+      custom_counterpart: ''
     };
 
     triggerToast(
@@ -322,7 +343,6 @@ const validateAndSignFinancialDoc = async (doc) => {
     doc.validated_by = signerLabel;
     doc.validated_at = new Date().toISOString();
 
-    // Notifie les pôles Sponsors & Trésorerie que le PDF signé est téléchargeable
     await supabase.from('notifications').insert([
       {
         target_pole: 'sponsor',
@@ -341,18 +361,6 @@ const validateAndSignFinancialDoc = async (doc) => {
     ]);
 
     triggerToast(`Document ${doc.doc_number} signé et débloqué au téléchargement !`);
-  }
-};
-
-const deleteFinancialDoc = async (id) => {
-  if (!confirm('Supprimer ce document ?')) return;
-  const { error } = await supabase.from('financial_documents').delete().eq('id', id);
-  if (!error) {
-    financialDocuments.value = financialDocuments.value.filter(d => d.id !== id);
-    financialForms.value.facture_sponsoring.doc_number = getNextDocNumber('facture_sponsoring');
-    financialForms.value.attestation_don.doc_number = getNextDocNumber('attestation_don');
-    financialForms.value.facture_materiel.doc_number = getNextDocNumber('facture_materiel');
-    triggerToast('Document supprimé.');
   }
 };
 
@@ -384,7 +392,6 @@ const downloadSignedPdf = async (doc) => {
   const amountFmt = `${Number(doc.amount || 0).toFixed(2).replace('.', ',')} €`;
   const sigDataUrl = await loadSignatureDataUrl();
 
-  // En-tête Association
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(13);
   pdf.setTextColor(7, 41, 27);
@@ -418,7 +425,6 @@ const downloadSignedPdf = async (doc) => {
     pdf.text(`Date d'émission : ${dateFr}`, 15, y + 13);
     pdf.text(`Date de l'événement : ${ASSO_LEGAL_INFO.eventLabel}`, 15, y + 18);
 
-    // Encadré Destinataire
     pdf.setFillColor(248, 250, 252);
     pdf.rect(110, y - 4, 85, 32, 'F');
     pdf.setFont('helvetica', 'bold');
@@ -449,8 +455,9 @@ const downloadSignedPdf = async (doc) => {
     pdf.setFont('helvetica', 'bold');
     pdf.text('Prestation de partenariat publicitaire (Sponsoring)', 18, y);
     pdf.setFont('helvetica', 'normal');
+    const counterpartsBlock = getResolvedCounterpartsText(doc);
     const descLines = pdf.splitTextToSize(
-      "Événement sportif et solidaire « Pas d'Oubli » (Athée-sur-Cher, dimanche 23 mai 2027) organisé au profit de France Alzheimer 37.\nContreparties incluses : Présence du logo sur pasdoubli.fr, supports de communication officiels et visibilité village solidaire.",
+      `Événement sportif et solidaire « Pas d'Oubli » (Athée-sur-Cher, dimanche 23 mai 2027) organisé au profit de France Alzheimer 37.\n${counterpartsBlock ? `Contreparties incluses :\n${counterpartsBlock}` : ''}`,
       108
     );
     pdf.text(descLines, 18, y + 5);
@@ -458,7 +465,7 @@ const downloadSignedPdf = async (doc) => {
     pdf.text(amountFmt, 148, y + 4);
     pdf.text(amountFmt, 174, y + 4);
 
-    y += 28;
+    y += Math.max(28, descLines.length * 4.2 + 12);
     pdf.setFillColor(240, 253, 244);
     pdf.rect(15, y, 180, 9, 'F');
     pdf.setFont('helvetica', 'bold');
@@ -517,7 +524,6 @@ const downloadSignedPdf = async (doc) => {
     pdf.text(legalDon, 15, y + 5);
     y += 28;
   } else {
-    // facture_materiel
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(14);
     pdf.setTextColor(31, 122, 76);
@@ -542,11 +548,15 @@ const downloadSignedPdf = async (doc) => {
     y += 6;
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(9);
+    const counterpartsMat = getResolvedCounterpartsText(doc);
     pdf.text(`• Prestation de visibilité et communication (Sponsoring 23 mai 2027) : + ${amountFmt}`, 15, y);
-    const matLines = pdf.splitTextToSize(`• Compensation par fourniture en nature (Dotation matériel : ${doc.material_details || 'Matériel fourni'}) : - ${amountFmt}`, 180);
+    const matLines = pdf.splitTextToSize(
+      `• Compensation par fourniture en nature (Dotation matériel : ${doc.material_details || 'Matériel fourni'}) : - ${amountFmt}${counterpartsMat ? `\nContreparties :\n${counterpartsMat}` : ''}`,
+      180
+    );
     pdf.text(matLines, 15, y + 6);
 
-    y += 20;
+    y += Math.max(20, matLines.length * 4.2 + 10);
     pdf.setFillColor(240, 253, 244);
     pdf.rect(15, y, 180, 9, 'F');
     pdf.setFont('helvetica', 'bold');
@@ -563,7 +573,6 @@ const downloadSignedPdf = async (doc) => {
     y += 16;
   }
 
-  // Bloc Validation & Signature Présidentielle
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(9.5);
   pdf.setTextColor(20, 20, 20);
@@ -576,11 +585,24 @@ const downloadSignedPdf = async (doc) => {
     pdf.addImage(sigDataUrl, 'PNG', 122, y + 18, 48, 22);
   }
 
-  // Nom du fichier géré au niveau du numéro (ex: FACT-2027-001.pdf)
   const cleanFileName = `${doc.doc_number.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
   pdf.save(cleanFileName);
   triggerToast(`PDF ${cleanFileName} téléchargé !`);
 };
+
+const deleteFinancialDoc = async (id) => {
+  if (!confirm('Supprimer ce document ?')) return;
+  const { error } = await supabase.from('financial_documents').delete().eq('id', id);
+  if (!error) {
+    financialDocuments.value = financialDocuments.value.filter(d => d.id !== id);
+    financialForms.value.facture_sponsoring.doc_number = getNextDocNumber('facture_sponsoring');
+    financialForms.value.attestation_don.doc_number = getNextDocNumber('attestation_don');
+    financialForms.value.facture_materiel.doc_number = getNextDocNumber('facture_materiel');
+    triggerToast('Document supprimé.');
+  }
+};
+
+
 // ================= KANBAN UNIFIÉ (POST-IT, DATE, ÉTAPES & COMMENTAIRES) ================= //
 const tasks = ref([]);
 const steps = ref([]);
@@ -3075,6 +3097,69 @@ const sendDiscussionMessage = async () => {
     sendingDiscussionMessage.value = false;
   }
 };
+const counterpartOptions = [
+  {
+    id: 'pack_supporter',
+    label: 'Pack Supporter — À partir de 50 €',
+    defaultAmount: 50,
+    details:
+      "Pack Supporter :\n" +
+      "• Visibilité digitale : Intégration de votre logo sur le site officiel pasdoubli.fr avec un lien hypertexte redirigeant vers votre site internet.\n" +
+      "• Réseaux sociaux : Publication de remerciements officiels sur les pages Instagram et Facebook de l'événement."
+  },
+  {
+    id: 'pack_partenaire',
+    label: 'Pack Partenaire — À partir de 100 €',
+    defaultAmount: 100,
+    details:
+      "Pack Partenaire :\n" +
+      "• L'ensemble des avantages du Pack Supporter.\n" +
+      "• Affichage grand format : Présence de votre logo sur la banderole collective des partenaires installée dans la zone stratégique de départ/arrivée ainsi que sur les supports le long du parcours.\n" +
+      "• Présence sur le village solidaire : Mise à disposition de vos flyers et cartes de visite sur le stand d'accueil des participants.\n" +
+      "• Remerciement public : Citation nominative de votre entreprise au micro lors de la cérémonie officielle de remise des récompenses."
+  },
+  {
+    id: 'pack_majeur',
+    label: 'Pack Partenaire Majeur — À partir de 300 €',
+    defaultAmount: 300,
+    details:
+      "Pack Partenaire Majeur :\n" +
+      "• L'ensemble des avantages du Pack Partenaire.\n" +
+      "• Prise de parole : Possibilité de parler de votre entreprise le jour de l'événement.\n" +
+      "• Visibilité exclusive : Possibilité d'installer vos propres banderoles, oriflammes (beachflags) ou un stand promotionnel au cœur du village solidaire.\n" +
+      "• Cohésion d'équipe : 5 dossards offerts pour permettre à vos collaborateurs de relever le défi ensemble sous les couleurs de votre entreprise."
+  },
+  {
+    id: 'autre',
+    label: 'Autre contrepartie (personnalisée)',
+    defaultAmount: null,
+    details: ''
+  }
+];
+
+const getResolvedCounterpartsText = (formOrDoc) => {
+  if (!formOrDoc) return '';
+  if (formOrDoc.counterparts_text && formOrDoc.counterparts_text.trim()) {
+    return formOrDoc.counterparts_text.trim();
+  }
+  const found = counterpartOptions.find(o => o.id === formOrDoc.counterpart_pack);
+  return found?.details || '';
+};
+
+const onSelectCounterpartPack = (type) => {
+  const form = financialForms.value[type];
+  const found = counterpartOptions.find(o => o.id === form.counterpart_pack);
+  if (!found) return;
+
+  if (found.id === 'autre') {
+    form.custom_counterpart = '';
+  } else {
+    if (!form.amount || Number(form.amount) === 0) {
+      form.amount = found.defaultAmount;
+    }
+  }
+};
+
 </script>
 <template>
   <div v-if="authLoading" class="min-h-screen flex items-center justify-center bg-slate-100">
@@ -5493,7 +5578,38 @@ const sendDiscussionMessage = async () => {
           <input v-model="financialForms.facture_sponsoring.partner_siret" type="text" placeholder="14 chiffres" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white" />
         </div>
       </div>
+      <!-- Choix des contreparties -->
+      <div class="space-y-2.5">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Contreparties accordées au partenaire *</label>
+          <select
+            v-model="financialForms.facture_materiel.counterpart_pack"
+            @change="onSelectCounterpartPack('facture_materiel')"
+            class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none focus:border-emerald-600"
+          >
+            <option v-for="opt in counterpartOptions" :key="opt.id" :value="opt.id">
+              {{ opt.label }}
+            </option>
+          </select>
+        </div>
 
+        <div v-if="financialForms.facture_materiel.counterpart_pack === 'autre'">
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Précisez les contreparties personnalisées *</label>
+          <textarea
+            v-model="financialForms.facture_materiel.custom_counterpart"
+            rows="3"
+            placeholder="Ex. Présence du logo sur les t-shirts bénévoles, stand dédié sur le village..."
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none focus:border-emerald-600"
+          ></textarea>
+        </div>
+
+        <div
+          v-else
+          class="p-3 rounded-xl bg-white border border-slate-200 text-[11px] text-slate-600 whitespace-pre-line leading-relaxed"
+        >
+          {{ counterpartOptions.find(o => o.id === financialForms.facture_materiel.counterpart_pack)?.details }}
+        </div>
+      </div>
       <div class="flex justify-end gap-2.5 pt-2">
         <button type="button" @click="openPreviewBeforeSubmit('facture_sponsoring')" class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs cursor-pointer">
           <i class="fa-regular fa-eye mr-1.5"></i>Visuel avant validation
@@ -5599,7 +5715,40 @@ const sendDiscussionMessage = async () => {
           <input v-model="financialForms.facture_materiel.contact_role" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
         </div>
       </div>
+      <!-- Choix des contreparties -->
+      <div class="space-y-2.5">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Contreparties accordées au partenaire *</label>
+          <select
+            v-model="financialForms.facture_sponsoring.counterpart_pack"
+            @change="onSelectCounterpartPack('facture_sponsoring')"
+            class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none focus:border-emerald-600"
+          >
+            <option v-for="opt in counterpartOptions" :key="opt.id" :value="opt.id">
+              {{ opt.label }}
+            </option>
+          </select>
+        </div>
 
+        <!-- Champ libre si "Autre" est sélectionné -->
+        <div v-if="financialForms.facture_sponsoring.counterpart_pack === 'autre'">
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Précisez les contreparties personnalisées *</label>
+          <textarea
+            v-model="financialForms.facture_sponsoring.custom_counterpart"
+            rows="3"
+            placeholder="Ex. Présence du logo sur les t-shirts bénévoles, stand dédié sur le village..."
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none focus:border-emerald-600"
+          ></textarea>
+        </div>
+
+        <!-- Aperçu du contenu du pack sélectionné -->
+        <div
+          v-else
+          class="p-3 rounded-xl bg-white border border-slate-200 text-[11px] text-slate-600 whitespace-pre-line leading-relaxed"
+        >
+          {{ counterpartOptions.find(o => o.id === financialForms.facture_sponsoring.counterpart_pack)?.details }}
+        </div>
+      </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Adresse</label>
@@ -5987,7 +6136,12 @@ const sendDiscussionMessage = async () => {
                 {{ previewFinancialDoc.doc_type === 'facture_materiel' ? '0,00 €' : `${Number(previewFinancialDoc.amount || 0).toFixed(2)} €` }}
               </span>
             </div>
-
+            <p
+  v-if="previewFinancialDoc.doc_type !== 'attestation_don' && getResolvedCounterpartsText(previewFinancialDoc)"
+  class="text-slate-600 whitespace-pre-line leading-relaxed pt-1"
+>
+  {{ getResolvedCounterpartsText(previewFinancialDoc) }}
+</p>
             <p v-if="previewFinancialDoc.amount_words" class="text-[11px] text-slate-600">
               Somme en toutes lettres : <strong>{{ previewFinancialDoc.amount_words }}</strong>
             </p>
