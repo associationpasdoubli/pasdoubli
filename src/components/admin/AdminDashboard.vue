@@ -796,6 +796,10 @@ const fetchProfileAndData = async () => {
 const loadPermittedData = async () => {
   loadPoleData();
   fetchMaterialRequests();
+  fetchNotifications();
+  fetchMaterialDiscussions();
+  subscribeToNotifications();
+  subscribeToMaterialDiscussions();
   if (canAccessTab('documents') || isDirection.value) {
   fetchEventDocuments();
 }
@@ -809,7 +813,9 @@ const loadPermittedData = async () => {
   if (canAccessTab('annuaire_sponsors') || canAccessTab('besoins_sponsors')) {
     fetchSponsorProspects();
   }
-
+  if (canAccessTab('budget_tresorerie')) {
+    fetchTreasuryBudgetLines();
+  }
   if (canAccessTab('photos') || isDirection.value) {
     fetchEventPhotos();
   }
@@ -1224,14 +1230,17 @@ const saveDecision = async () => {
     return;
   }
 
+  const commentText = decisionForm.value.comment ? decisionForm.value.comment.trim() : '';
+  const channel = decisionType.value; // 'logistique' ou 'tresorerie'
   const updatePayload = {};
-  if (decisionType.value === 'logistique') {
+
+  if (channel === 'logistique') {
     updatePayload.avis_logistique = decisionForm.value.status;
     updatePayload.status = decisionForm.value.status;
-    updatePayload.reponse_logistique = decisionForm.value.comment.trim() || null;
+    updatePayload.reponse_logistique = commentText || null;
   } else {
     updatePayload.avis_tresorerie = decisionForm.value.status;
-    updatePayload.reponse_tresorerie = decisionForm.value.comment.trim() || null;
+    updatePayload.reponse_tresorerie = commentText || null;
   }
 
   const { error } = await supabase
@@ -1241,8 +1250,42 @@ const saveDecision = async () => {
 
   if (!error) {
     Object.assign(decisionTargetItem.value, updatePayload);
+
+    if (commentText) {
+      const statusLabel = decisionStatusList.find(s => s.id === decisionForm.value.status)?.label || decisionForm.value.status;
+      const formattedMsg = `[Avis ${statusLabel}] ${commentText}`;
+
+      // 1. Ajoute le commentaire initial au fil de discussion de ce besoin matériel
+      const { data: insertedMsg } = await supabase
+        .from('material_request_discussions')
+        .insert([{
+          request_id: decisionTargetItem.value.id,
+          channel,
+          sender_role: currentRole.value || channel,
+          sender_label: userRoleTitle.value,
+          message: formattedMsg
+        }])
+        .select();
+
+      if (insertedMsg?.[0] && !materialDiscussions.value.some(m => m.id === insertedMsg[0].id)) {
+        materialDiscussions.value.push(insertedMsg[0]);
+      }
+
+      // 2. Envoie une notification à la Direction + au pôle demandeur
+      const targetPoles = [...new Set(['direction', decisionTargetItem.value.pole].filter(Boolean))];
+      const notifRows = targetPoles.map(p => ({
+        target_pole: p,
+        title: `Commentaire ${channel === 'logistique' ? 'Logistique' : 'Trésorerie'} (${statusLabel}) — ${decisionTargetItem.value.article}`,
+        message: `${userRoleTitle.value} : « ${commentText} »`,
+        related_tab: 'materiel',
+        read: false
+      }));
+
+      await supabase.from('notifications').insert(notifRows);
+    }
+
     showDecisionModal.value = false;
-    triggerToast(`Avis ${decisionType.value === 'logistique' ? 'logistique' : 'trésorerie'} enregistré !`);
+    triggerToast(`Avis ${channel === 'logistique' ? 'logistique' : 'trésorerie'} enregistré !`);
   } else {
     triggerToast('Erreur lors de la mise à jour.');
     console.error(error);
@@ -1704,7 +1747,222 @@ const moveProgramItem = async (index, direction) => {
   }
   triggerToast('Ordre du programme mis à jour !');
 };
+// ================= TABLEAU PRÉVISIONNEL TRÉSORERIE (MODIFIABLE PAR CELLULE) ================= //
+const defaultBudgetRows = [
+  {
+    row_order: 1,
+    revenue_label: 'Inscriptions 10 km (80 coureurs × 10 €)',
+    revenue_planned: 800,
+    revenue_actual: 0,
+    expense_label: 'Poste de Secours agréé (DPS Croix-Rouge / PC)',
+    expense_planned: 500,
+    expense_actual: 0
+  },
+  {
+    row_order: 2,
+    revenue_label: 'Inscriptions 6 km course (70 coureurs × 6 €)',
+    revenue_planned: 420,
+    revenue_actual: 0,
+    expense_label: 'Assurance Responsabilité Civile Organisateur',
+    expense_planned: 150,
+    expense_actual: 0
+  },
+  {
+    row_order: 3,
+    revenue_label: 'Inscriptions 6 km marche (50 marcheurs × 6 €)',
+    revenue_planned: 300,
+    revenue_actual: 0,
+    expense_label: 'Dossards indéchirables personnalisés + épingles',
+    expense_planned: 100,
+    expense_actual: 0
+  },
+  {
+    row_order: 4,
+    revenue_label: 'Inscriptions 3 km marche (20 marcheurs × 3 €)',
+    revenue_planned: 60,
+    revenue_actual: 0,
+    expense_label: 'Location du matériel de chronométrie',
+    expense_planned: 200,
+    expense_actual: 0
+  },
+  {
+    row_order: 5,
+    revenue_label: 'Inscriptions 3 km course (30 coureurs × 3 €)',
+    revenue_planned: 90,
+    revenue_actual: 0,
+    expense_label: 'Denrées ravitaillement (eau, fruits, biscuits)',
+    expense_planned: 200,
+    expense_actual: 0
+  },
+  {
+    row_order: 6,
+    revenue_label: 'Buvette solidaire (crêpes, café, gâteaux)',
+    revenue_planned: 200,
+    revenue_actual: 0,
+    expense_label: 'Balisage biodégradable (craie/rubalise) & imprévus',
+    expense_planned: 200,
+    expense_actual: 0
+  },
+  {
+    row_order: 7,
+    revenue_label: 'Sponsoring & Mécénat commerçants locaux (ou équivalent en nature/matériel)',
+    revenue_planned: 600,
+    revenue_actual: 0,
+    expense_label: 'Communication',
+    expense_planned: 70,
+    expense_actual: 0
+  }
+];
 
+const budgetRows = ref([]);
+const savingBudgetRowId = ref(null);
+
+const fetchTreasuryBudgetLines = async () => {
+  try {
+    const { data, error } = await supabase
+      .from('treasury_budget_lines')
+      .select('*')
+      .order('row_order', { ascending: true })
+      .order('id', { ascending: true });
+
+    if (!error && data && data.length > 0) {
+      budgetRows.value = data.map(r => ({
+        ...r,
+        revenue_planned: Number(r.revenue_planned) || 0,
+        revenue_actual: Number(r.revenue_actual) || 0,
+        expense_planned: Number(r.expense_planned) || 0,
+        expense_actual: Number(r.expense_actual) || 0
+      }));
+    } else {
+      budgetRows.value = defaultBudgetRows.map((r, idx) => ({
+        ...r,
+        id: `local_${idx + 1}`
+      }));
+    }
+  } catch (e) {
+    budgetRows.value = defaultBudgetRows.map((r, idx) => ({
+      ...r,
+      id: `local_${idx + 1}`
+    }));
+  }
+};
+
+const addBudgetRow = async () => {
+  const nextOrder = budgetRows.value.reduce((max, r) => Math.max(max, Number(r.row_order) || 0), 0) + 1;
+  const newItem = {
+    row_order: nextOrder,
+    revenue_label: '',
+    revenue_planned: 0,
+    revenue_actual: 0,
+    expense_label: '',
+    expense_planned: 0,
+    expense_actual: 0
+  };
+
+  const { data, error } = await supabase
+    .from('treasury_budget_lines')
+    .insert([newItem])
+    .select();
+
+  if (!error && data?.[0]) {
+    budgetRows.value.push({
+      ...data[0],
+      revenue_planned: Number(data[0].revenue_planned) || 0,
+      revenue_actual: Number(data[0].revenue_actual) || 0,
+      expense_planned: Number(data[0].expense_planned) || 0,
+      expense_actual: Number(data[0].expense_actual) || 0
+    });
+    triggerToast('Ligne ajoutée au budget.');
+  } else {
+    budgetRows.value.push({ ...newItem, id: `local_${Date.now()}` });
+  }
+};
+
+const removeBudgetRow = async (row) => {
+  if (!confirm('Supprimer cette ligne du budget ?')) return;
+  if (typeof row.id === 'number') {
+    await supabase.from('treasury_budget_lines').delete().eq('id', row.id);
+  }
+  budgetRows.value = budgetRows.value.filter(r => r.id !== row.id);
+  triggerToast('Ligne supprimée.');
+};
+
+const saveBudgetCell = async (row) => {
+  const payload = {
+    revenue_label: row.revenue_label ?? '',
+    revenue_planned: Number(row.revenue_planned) || 0,
+    revenue_actual: Number(row.revenue_actual) || 0,
+    expense_label: row.expense_label ?? '',
+    expense_planned: Number(row.expense_planned) || 0,
+    expense_actual: Number(row.expense_actual) || 0,
+    updated_at: new Date().toISOString()
+  };
+
+  savingBudgetRowId.value = row.id;
+  try {
+    if (typeof row.id === 'number') {
+      const { error } = await supabase
+        .from('treasury_budget_lines')
+        .update(payload)
+        .eq('id', row.id);
+      if (error) throw error;
+    } else {
+      const { data, error } = await supabase
+        .from('treasury_budget_lines')
+        .insert([{ ...payload, row_order: row.row_order || 0 }])
+        .select();
+      if (!error && data?.[0]) {
+        row.id = data[0].id;
+      }
+    }
+  } catch (err) {
+    console.error('Erreur sauvegarde cellule budget :', err);
+  } finally {
+    savingBudgetRowId.value = null;
+  }
+};
+
+const budgetTotals = computed(() => {
+  const revPlanned = budgetRows.value.reduce((s, r) => s + (Number(r.revenue_planned) || 0), 0);
+  const revActual = budgetRows.value.reduce((s, r) => s + (Number(r.revenue_actual) || 0), 0);
+  const expPlanned = budgetRows.value.reduce((s, r) => s + (Number(r.expense_planned) || 0), 0);
+  const expActual = budgetRows.value.reduce((s, r) => s + (Number(r.expense_actual) || 0), 0);
+
+  return {
+    revPlanned,
+    revActual,
+    expPlanned,
+    expActual,
+    netPlanned: revPlanned - expPlanned,
+    netActual: revActual - expActual
+  };
+});
+const exportPrevisionnelExcel = () => {
+  let csv = '\uFEFF';
+  csv += 'Poste de Recette;Montant prévu (€);Montant réel (€);Poste de Dépense;Dépense prévue (€);Dépense réelle (€)\n';
+
+  budgetRows.value.forEach(r => {
+    const revL = `"${(r.revenue_label || '').replace(/"/g, '""')}"`;
+    const revP = (Number(r.revenue_planned) || 0).toFixed(2).replace('.', ',');
+    const revA = (Number(r.revenue_actual) || 0).toFixed(2).replace('.', ',');
+    const expL = `"${(r.expense_label || '').replace(/"/g, '""')}"`;
+    const expP = (Number(r.expense_planned) || 0).toFixed(2).replace('.', ',');
+    const expA = (Number(r.expense_actual) || 0).toFixed(2).replace('.', ',');
+    csv += `${revL};${revP};${revA};${expL};${expP};${expA}\n`;
+  });
+
+  csv += `TOTAL RECETTES;${budgetTotals.value.revPlanned.toFixed(2).replace('.', ',')};${budgetTotals.value.revActual.toFixed(2).replace('.', ',')};TOTAL DÉPENSES;${budgetTotals.value.expPlanned.toFixed(2).replace('.', ',')};${budgetTotals.value.expActual.toFixed(2).replace('.', ',')}\n`;
+  csv += `BÉNÉFICE NET PRÉVU;;${budgetTotals.value.netPlanned.toFixed(2).replace('.', ',')};BÉNÉFICE NET RÉEL;;${budgetTotals.value.netActual.toFixed(2).replace('.', ',')}\n`;
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.setAttribute('download', `budget_previsionnel_${new Date().toISOString().slice(0, 10)}.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  triggerToast('Budget prévisionnel exporté !');
+};
 // ================= GESTION DES PHOTOS (PÔLE ANIMATION) & AFFICHAGE SITE ================= //
 const eventPhotos = ref([]);
 const showPhotoSection = ref(false);
@@ -2120,6 +2378,224 @@ onMounted(async () => {
     authLoading.value = false;
   }
 });
+// ================= NOTIFICATIONS (DIRECTION + PÔLE DEMANDEUR) ================= //
+const notifications = ref([]);
+const showNotificationsPanel = ref(false);
+let notificationsChannel = null;
+
+const myNotifications = computed(() => {
+  return notifications.value.filter(n => {
+    if (isDirection.value) {
+      return n.target_pole === 'direction' || n.target_pole === selectedPole.value;
+    }
+    return n.target_pole === currentRole.value;
+  });
+});
+
+const unreadNotificationsCount = computed(() => {
+  return myNotifications.value.filter(n => !n.read).length;
+});
+
+const requestBrowserNotificationPermission = async () => {
+  if (!('Notification' in window)) {
+    triggerToast('Votre navigateur ne supporte pas les notifications système.');
+    return;
+  }
+  if (Notification.permission === 'granted') {
+    triggerToast('Notifications navigateur déjà activées.');
+    return;
+  }
+  const perm = await Notification.requestPermission();
+  if (perm === 'granted') {
+    triggerToast('Notifications navigateur activées !');
+  } else {
+    triggerToast('Autorisation refusée : les notifications restent visibles dans l’appli.');
+  }
+};
+
+const triggerSystemNotification = (title, body) => {
+  if ('Notification' in window && Notification.permission === 'granted') {
+    new Notification(title, { body });
+  }
+};
+
+const fetchNotifications = async () => {
+  const { data } = await supabase
+    .from('notifications')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(50);
+  if (data) notifications.value = data;
+};
+
+const subscribeToNotifications = () => {
+  if (notificationsChannel) {
+    supabase.removeChannel(notificationsChannel);
+  }
+  notificationsChannel = supabase
+    .channel('public:notifications')
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'notifications' },
+      (payload) => {
+        const created = payload.new;
+        if (!created) return;
+        notifications.value.unshift(created);
+
+        const appliesToMe = isDirection.value
+          ? (created.target_pole === 'direction' || created.target_pole === selectedPole.value)
+          : created.target_pole === currentRole.value;
+
+        if (appliesToMe) {
+          triggerToast(`${created.title} : ${created.message}`);
+          triggerSystemNotification(created.title, created.message);
+        }
+      }
+    )
+    .subscribe();
+};
+
+const markNotificationRead = async (notif) => {
+  if (!notif.read) {
+    notif.read = true;
+    await supabase.from('notifications').update({ read: true }).eq('id', notif.id);
+  }
+  if (notif.related_tab && canAccessTab(notif.related_tab)) {
+    currentTab.value = notif.related_tab;
+    showNotificationsPanel.value = false;
+  }
+};
+
+const markAllNotificationsRead = async () => {
+  const unreadIds = myNotifications.value.filter(n => !n.read).map(n => n.id);
+  if (unreadIds.length === 0) return;
+  myNotifications.value.forEach(n => { n.read = true; });
+  await supabase.from('notifications').update({ read: true }).in('id', unreadIds);
+};
+
+// ================= SUIVI DE DISCUSSION PAR BESOIN MATÉRIEL ================= //
+const materialDiscussions = ref([]);
+const showMaterialDiscussionModal = ref(false);
+const discussionTargetItem = ref(null);
+const activeDiscussionChannel = ref('logistique'); // 'logistique' | 'tresorerie'
+const newDiscussionMessage = ref('');
+const sendingDiscussionMessage = ref(false);
+let materialDiscussionsChannel = null;
+
+// Qui peut voir et répondre dans chaque fil :
+// - Fil 'logistique' : Demandeur + Logistique + Direction
+// - Fil 'tresorerie' : Demandeur + Trésorerie + Direction
+const canAccessDiscussionChannel = (item, channel) => {
+  if (!item || !currentRole.value) return false;
+  if (isDirection.value) return true;
+  const isRequester = currentRole.value === item.pole;
+  if (channel === 'logistique') return isRequester || currentRole.value === 'logistique';
+  if (channel === 'tresorerie') return isRequester || currentRole.value === 'tresorerie';
+  return false;
+};
+
+const getThreadForRequest = (requestId, channel) => {
+  return materialDiscussions.value.filter(
+    m => m.request_id === requestId && m.channel === channel
+  );
+};
+
+const currentThreadMessages = computed(() => {
+  if (!discussionTargetItem.value) return [];
+  return getThreadForRequest(discussionTargetItem.value.id, activeDiscussionChannel.value);
+});
+
+const fetchMaterialDiscussions = async () => {
+  const { data } = await supabase
+    .from('material_request_discussions')
+    .select('*')
+    .order('created_at', { ascending: true })
+    .order('id', { ascending: true });
+  if (data) materialDiscussions.value = data;
+};
+
+const subscribeToMaterialDiscussions = () => {
+  if (materialDiscussionsChannel) {
+    supabase.removeChannel(materialDiscussionsChannel);
+  }
+  materialDiscussionsChannel = supabase
+    .channel('public:material_request_discussions')
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'material_request_discussions' },
+      (payload) => {
+        const created = payload.new;
+        if (!created) return;
+        if (!materialDiscussions.value.some(m => m.id === created.id)) {
+          materialDiscussions.value.push(created);
+        }
+      }
+    )
+    .subscribe();
+};
+
+const openMaterialDiscussionModal = (item, channel = 'logistique') => {
+  discussionTargetItem.value = item;
+  activeDiscussionChannel.value = channel;
+  newDiscussionMessage.value = '';
+  showMaterialDiscussionModal.value = true;
+};
+
+const sendDiscussionMessage = async () => {
+  const text = newDiscussionMessage.value.trim();
+  if (!text || !discussionTargetItem.value) return;
+
+  const channel = activeDiscussionChannel.value;
+  if (!canAccessDiscussionChannel(discussionTargetItem.value, channel)) {
+    triggerToast("Vous n'avez pas accès à cette discussion.");
+    return;
+  }
+
+  sendingDiscussionMessage.value = true;
+  try {
+    const { data, error } = await supabase
+      .from('material_request_discussions')
+      .insert([{
+        request_id: discussionTargetItem.value.id,
+        channel,
+        sender_role: currentRole.value || 'membre',
+        sender_label: userRoleTitle.value,
+        message: text
+      }])
+      .select();
+
+    if (error) throw error;
+
+    if (data?.[0] && !materialDiscussions.value.some(m => m.id === data[0].id)) {
+      materialDiscussions.value.push(data[0]);
+    }
+
+    // Notifie automatiquement les autres acteurs concernés (Direction + Demandeur + Logistique/Trésorerie)
+    const recipients = [...new Set([
+      'direction',
+      discussionTargetItem.value.pole,
+      channel
+    ].filter(role => role && role !== currentRole.value))];
+
+    if (recipients.length > 0) {
+      const notifRows = recipients.map(role => ({
+        target_pole: role,
+        title: `Réponse matériel (${channel === 'logistique' ? 'Logistique' : 'Trésorerie'}) — ${discussionTargetItem.value.article}`,
+        message: `${userRoleTitle.value} : « ${text} »`,
+        related_tab: role === 'tresorerie' ? 'budget_tresorerie' : 'materiel',
+        read: false
+      }));
+      await supabase.from('notifications').insert(notifRows);
+    }
+
+    newDiscussionMessage.value = '';
+  } catch (err) {
+    console.error('Erreur envoi réponse :', err);
+    triggerToast("Erreur lors de l'envoi de la réponse.");
+  } finally {
+    sendingDiscussionMessage.value = false;
+  }
+};
 </script>
 <template>
   <div v-if="authLoading" class="min-h-screen flex items-center justify-center bg-slate-100">
@@ -2211,6 +2687,23 @@ onMounted(async () => {
             <i class="fa-solid fa-right-from-bracket"></i>
             <span class="hidden sm:inline">Déconnexion</span>
           </button>
+
+          <!-- BOUTON CLOCHE NOTIFICATIONS -->
+          <button
+            type="button"
+            @click="showNotificationsPanel = !showNotificationsPanel"
+            class="relative text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
+            title="Notifications"
+          >
+            <i class="fa-regular fa-bell text-emerald-700"></i>
+            <span class="hidden sm:inline">Notifications</span>
+            <span
+              v-if="unreadNotificationsCount > 0"
+              class="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-mono font-black"
+            >
+              {{ unreadNotificationsCount }}
+            </span>
+          </button>
         </div>
       </div>
 
@@ -2228,14 +2721,15 @@ onMounted(async () => {
           </button>
 
           <button
-            v-if="canAccessTab('materiel')"
-            @click="currentTab = 'materiel'"
-            :class="currentTab === 'materiel' ? 'text-emerald-700 border-b-2 border-emerald-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 border-b-2 border-transparent font-medium'"
-            class="pb-3.5 text-sm transition-all cursor-pointer flex items-center gap-2 select-none"
-          >
-            <i class="fa-solid fa-boxes-stacked text-xs"></i>
-            <span>Besoins Matériel ({{ filteredMaterialRequests.length }})</span>
-          </button>
+  v-if="canAccessTab('materiel')"
+  type="button"
+  @click="selectAdminTab('materiel')"
+  :class="currentTab === 'materiel' ? 'text-emerald-700 border-b-2 border-emerald-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 border-b-2 border-transparent font-medium'"
+  class="pb-3.5 text-sm transition-all cursor-pointer flex items-center gap-2 select-none"
+>
+  <i class="fa-solid fa-boxes-stacked text-xs"></i>
+  <span>Besoins Matériel ({{ filteredMaterialRequests.length }})</span>
+</button>
 
           <button
             v-if="canAccessTab('budget_tresorerie')"
@@ -2722,7 +3216,7 @@ onMounted(async () => {
                   </th>
                   <th class="p-3 text-right w-24 align-top">
                     <div class="mb-1.5">Actions</div>
-                    <button @click="resetMatFilters" class="text-[10px] font-bold text-emerald-700 hover:underline normal-case cursor-pointer" title="Réinitialiser les filtres">
+                    <button type="button" @click="resetMatFilters" class="text-[10px] font-bold text-emerald-700 hover:underline normal-case cursor-pointer" title="Réinitialiser les filtres">
                       Réinitialiser
                     </button>
                   </th>
@@ -2771,7 +3265,7 @@ onMounted(async () => {
                     <span v-else class="text-slate-400 italic text-[11px]">Non renseigné</span>
                   </td>
 
-                  <!-- AVIS LOGISTIQUE -->
+                  <!-- AVIS LOGISTIQUE + SUIVI DISCUSSION -->
                   <td class="p-4 align-top">
                     <div v-if="item.statut_sponsor === 'sponsor_trouve'" class="text-emerald-700 font-bold text-xs flex items-center gap-1.5">
                       <i class="fa-solid fa-circle-check"></i>
@@ -2784,6 +3278,18 @@ onMounted(async () => {
                       <p v-if="item.reponse_logistique" class="text-xs text-slate-600 bg-slate-50 p-2 rounded-lg border border-slate-200/60 italic leading-snug">
                         « {{ item.reponse_logistique }} »
                       </p>
+
+                      <!-- Bouton Discussion Logistique (Demandeur + Direction + Logistique) -->
+                      <button
+                        v-if="canAccessDiscussionChannel(item, 'logistique')"
+                        type="button"
+                        @click="openMaterialDiscussionModal(item, 'logistique')"
+                        class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold cursor-pointer transition inline-flex items-center gap-1.5"
+                      >
+                        <i class="fa-solid fa-reply"></i>
+                        <span>Discussion ({{ getThreadForRequest(item.id, 'logistique').length }})</span>
+                      </button>
+
                       <button 
                         v-if="isLogistiqueOrDirection"
                         @click="openDecisionModal(item, 'logistique')"
@@ -2795,7 +3301,7 @@ onMounted(async () => {
                     </div>
                   </td>
 
-                  <!-- AVIS TRÉSORERIE -->
+                  <!-- AVIS TRÉSORERIE + SUIVI DISCUSSION -->
                   <td class="p-4 align-top">
                     <div v-if="item.statut_sponsor === 'sponsor_trouve'" class="text-emerald-700 font-bold text-xs flex items-center gap-1.5">
                       <i class="fa-solid fa-circle-check"></i>
@@ -2808,10 +3314,21 @@ onMounted(async () => {
                       <p v-if="item.reponse_tresorerie" class="text-xs text-slate-600 bg-slate-50 p-2 rounded-lg border border-slate-200/60 italic leading-snug">
                         « {{ item.reponse_tresorerie }} »
                       </p>
-                      <span v-else class="text-[11px] text-slate-400 italic block">En attente</span>
+
+                      <!-- Bouton Discussion Trésorerie (Demandeur + Direction + Trésorerie) -->
+                      <button
+                        v-if="canAccessDiscussionChannel(item, 'tresorerie')"
+                        type="button"
+                        @click="openMaterialDiscussionModal(item, 'tresorerie')"
+                        class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-extrabold cursor-pointer transition inline-flex items-center gap-1.5"
+                      >
+                        <i class="fa-solid fa-reply"></i>
+                        <span>Discussion ({{ getThreadForRequest(item.id, 'tresorerie').length }})</span>
+                      </button>
+
+                      <span v-else-if="!item.reponse_tresorerie" class="text-[11px] text-slate-400 italic block">En attente</span>
                     </div>
                   </td>
-
                   <!-- STATUT SPONSOR -->
                   <td class="p-4 align-top">
                     <div v-if="item.demande_sponsor">
@@ -2883,9 +3400,168 @@ onMounted(async () => {
           </div>
         </div>
       </div>
+<!-- ================= VUE BUDGET & TRÉSORERIE (TABLEAU PRÉVISIONNEL MODIFIABLE) ================= -->
+<div v-if="currentTab === 'budget_tresorerie' && canAccessTab('budget_tresorerie')" class="space-y-6">
+        <div class="flex items-center justify-between flex-wrap gap-4">
+          <div>
+            <h2 class="text-xl font-black text-slate-900 flex items-center gap-2">
+              <i class="fa-solid fa-file-invoice-dollar text-emerald-600"></i>
+              <span>Budget Prévisionnel & Réel — Trésorerie</span>
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Cliquez sur n'importe quelle cellule pour la modifier. Les totaux et le bénéfice net se mettent à jour automatiquement.
+            </p>
+          </div>
 
-      <!-- ================= VUE BUDGET & TRÉSORERIE PAR PÔLE ================= -->
-      <div v-if="currentTab === 'budget_tresorerie' && canAccessTab('budget_tresorerie')" class="space-y-6">
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <button
+              type="button"
+              @click="addBudgetRow"
+              class="px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5"
+            >
+              <i class="fa-solid fa-plus"></i>
+              <span>Ajouter une ligne</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs min-w-[980px]">
+              <thead>
+                <tr class="bg-emerald-950 text-white uppercase tracking-wider text-[10px] font-black">
+                  <th colspan="3" class="p-3 border-r-2 border-emerald-700 text-emerald-200">
+                    Recettes (Gauche)
+                  </th>
+                  <th colspan="4" class="p-3 text-amber-200">
+                    Dépenses prévues & réelles (Droite)
+                  </th>
+                </tr>
+                <tr class="bg-slate-100 border-b border-slate-300 text-slate-700 uppercase tracking-wider font-extrabold text-[10px]">
+                  <th class="p-2.5 border-r border-slate-200">Poste de Recette</th>
+                  <th class="p-2.5 w-28 text-right border-r border-slate-200">Montant prévu (€)</th>
+                  <th class="p-2.5 w-28 text-right border-r-2 border-slate-300">Montant réel (€)</th>
+                  <th class="p-2.5 border-r border-slate-200">Poste de Dépense</th>
+                  <th class="p-2.5 w-28 text-right border-r border-slate-200">Dépense prévue (€)</th>
+                  <th class="p-2.5 w-28 text-right border-r border-slate-200">Dépense réelle (€)</th>
+                  <th class="p-2.5 w-12 text-center"></th>
+                </tr>
+              </thead>
+
+              <tbody class="divide-y divide-slate-200">
+                <tr v-for="row in budgetRows" :key="row.id" class="hover:bg-slate-50/80 transition">
+                  <!-- RECETTES À GAUCHE -->
+                  <td class="p-1.5 border-r border-slate-200">
+                    <input
+                      v-model="row.revenue_label"
+                      @change="saveBudgetCell(row)"
+                      type="text"
+                      placeholder="Poste de recette..."
+                      class="w-full px-2.5 py-1.5 rounded-lg border border-transparent hover:border-slate-300 focus:border-emerald-600 focus:bg-white bg-transparent text-xs font-semibold text-slate-900 outline-none"
+                    />
+                  </td>
+                  <td class="p-1.5 border-r border-slate-200">
+                    <input
+                      v-model.number="row.revenue_planned"
+                      @change="saveBudgetCell(row)"
+                      type="number"
+                      step="0.01"
+                      class="w-full px-2 py-1.5 rounded-lg border border-transparent hover:border-slate-300 focus:border-emerald-600 focus:bg-white bg-transparent text-xs font-mono font-bold text-right text-emerald-800 outline-none"
+                    />
+                  </td>
+                  <td class="p-1.5 border-r-2 border-slate-300">
+                    <input
+                      v-model.number="row.revenue_actual"
+                      @change="saveBudgetCell(row)"
+                      type="number"
+                      step="0.01"
+                      class="w-full px-2 py-1.5 rounded-lg border border-transparent hover:border-slate-300 focus:border-emerald-600 focus:bg-white bg-transparent text-xs font-mono font-bold text-right text-slate-900 outline-none"
+                    />
+                  </td>
+
+                  <!-- DÉPENSES PRÉVUES & RÉELLES À DROITE -->
+                  <td class="p-1.5 border-r border-slate-200">
+                    <input
+                      v-model="row.expense_label"
+                      @change="saveBudgetCell(row)"
+                      type="text"
+                      placeholder="Poste de dépense..."
+                      class="w-full px-2.5 py-1.5 rounded-lg border border-transparent hover:border-slate-300 focus:border-emerald-600 focus:bg-white bg-transparent text-xs font-semibold text-slate-900 outline-none"
+                    />
+                  </td>
+                  <td class="p-1.5 border-r border-slate-200">
+                    <input
+                      v-model.number="row.expense_planned"
+                      @change="saveBudgetCell(row)"
+                      type="number"
+                      step="0.01"
+                      class="w-full px-2 py-1.5 rounded-lg border border-transparent hover:border-slate-300 focus:border-emerald-600 focus:bg-white bg-transparent text-xs font-mono font-bold text-right text-amber-800 outline-none"
+                    />
+                  </td>
+                  <td class="p-1.5 border-r border-slate-200">
+                    <input
+                      v-model.number="row.expense_actual"
+                      @change="saveBudgetCell(row)"
+                      type="number"
+                      step="0.01"
+                      class="w-full px-2 py-1.5 rounded-lg border border-transparent hover:border-slate-300 focus:border-emerald-600 focus:bg-white bg-transparent text-xs font-mono font-bold text-right text-rose-800 outline-none"
+                    />
+                  </td>
+
+                  <td class="p-1.5 text-center">
+                    <button
+                      type="button"
+                      @click="removeBudgetRow(row)"
+                      class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer transition"
+                      title="Supprimer la ligne"
+                    >
+                      <i class="fa-solid fa-trash text-[11px]"></i>
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+
+              <!-- TOTAUX EN BAS -->
+              <tfoot class="bg-slate-100 border-t-2 border-slate-300 font-black text-xs">
+                <tr>
+                  <td class="p-3 border-r border-slate-200 uppercase text-slate-900">TOTAL RECETTES</td>
+                  <td class="p-3 border-r border-slate-200 text-right font-mono text-emerald-800">
+                    {{ budgetTotals.revPlanned.toFixed(2) }} €
+                  </td>
+                  <td class="p-3 border-r-2 border-slate-300 text-right font-mono text-slate-900">
+                    {{ budgetTotals.revActual.toFixed(2) }} €
+                  </td>
+                  <td class="p-3 border-r border-slate-200 uppercase text-slate-900">TOTAL DÉPENSES</td>
+                  <td class="p-3 border-r border-slate-200 text-right font-mono text-amber-800">
+                    {{ budgetTotals.expPlanned.toFixed(2) }} €
+                  </td>
+                  <td class="p-3 border-r border-slate-200 text-right font-mono text-rose-800">
+                    {{ budgetTotals.expActual.toFixed(2) }} €
+                  </td>
+                  <td></td>
+                </tr>
+                <tr class="bg-emerald-50 border-t border-emerald-200">
+                  <td colspan="2" class="p-3 border-r border-emerald-200 uppercase text-emerald-950">
+                    BÉNÉFICE NET REVERSÉ À FRANCE ALZHEIMER 37 (PRÉVU)
+                  </td>
+                  <td class="p-3 border-r-2 border-emerald-300 text-right font-mono text-emerald-800">
+                    {{ budgetTotals.netPlanned.toFixed(2) }} €
+                  </td>
+                  <td colspan="2" class="p-3 border-r border-emerald-200 uppercase text-emerald-950">
+                    BÉNÉFICE NET RÉEL (RECETTES RÉELLES - DÉPENSES RÉELLES)
+                  </td>
+                  <td class="p-3 text-right font-mono text-emerald-900">
+                    {{ budgetTotals.netActual.toFixed(2) }} €
+                  </td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="currentTab === 'budget_tresorerie' && canAccessTab('budget_tresorerie')" class="space-y-6 mt-6" >
         <div class="flex items-center justify-between flex-wrap gap-4">
           <div>
             <h2 class="text-xl font-black text-slate-900 flex items-center gap-2">
@@ -4391,7 +5067,127 @@ onMounted(async () => {
 
     </div>
   </div>
+  <!-- MODALE SUIVI DISCUSSION BESOIN MATÉRIEL -->
+  <div v-if="showMaterialDiscussionModal" @click.self="showMaterialDiscussionModal = false" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl relative flex flex-col max-h-[88vh]">
+      <button @click="showMaterialDiscussionModal = false" class="absolute top-5 right-5 text-slate-400 hover:text-slate-600 cursor-pointer">
+        <i class="fa-solid fa-xmark text-lg"></i>
+      </button>
 
+      <div class="border-b border-slate-100 pb-3 mb-4 pr-8">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+            Suivi {{ activeDiscussionChannel === 'logistique' ? 'Logistique' : 'Trésorerie' }}
+          </span>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+            Pôle {{ discussionTargetItem?.pole }} • Direction
+          </span>
+        </div>
+        <h3 class="text-lg font-black text-slate-900 mt-1.5">
+          {{ discussionTargetItem?.article }} <span class="text-emerald-700 font-mono text-sm">(x{{ discussionTargetItem?.quantite }})</span>
+        </h3>
+      </div>
+
+      <!-- Historique complet des échanges -->
+      <div class="flex-1 overflow-y-auto space-y-2.5 pr-1 mb-4 min-h-[220px] bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80">
+        <div
+          v-for="msg in currentThreadMessages"
+          :key="msg.id"
+          class="p-3 rounded-xl bg-white border border-slate-200 shadow-2xs space-y-1"
+        >
+          <div class="flex items-center justify-between gap-2 text-[11px]">
+            <span class="font-black text-emerald-800">{{ msg.sender_label }}</span>
+            <span class="text-[10px] text-slate-400">
+              {{ new Date(msg.created_at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }}
+            </span>
+          </div>
+          <p class="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">{{ msg.message }}</p>
+        </div>
+
+        <div v-if="currentThreadMessages.length === 0" class="text-center py-8 text-xs italic text-slate-400">
+          Aucun échange pour le moment.
+        </div>
+      </div>
+
+      <!-- Zone de réponse -->
+      <form @submit.prevent="sendDiscussionMessage" class="flex gap-2">
+        <input
+          v-model="newDiscussionMessage"
+          type="text"
+          required
+          placeholder="Écrire une réponse..."
+          class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
+        />
+        <button
+          type="submit"
+          :disabled="sendingDiscussionMessage"
+          class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer transition flex items-center gap-1.5"
+        >
+          <i v-if="sendingDiscussionMessage" class="fa-solid fa-circle-notch fa-spin"></i>
+          <span>Répondre</span>
+        </button>
+      </form>
+    </div>
+  </div>
+<!-- PANNEAU DE NOTIFICATIONS -->
+<div v-if="showNotificationsPanel" @click.self="showNotificationsPanel = false" class="fixed inset-0 z-50 bg-black/40 backdrop-blur-2xs flex justify-end">
+    <div class="bg-white w-full max-w-md h-full shadow-2xl p-6 flex flex-col justify-between overflow-y-auto">
+      <div class="space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+          <h3 class="text-base font-black text-slate-900 flex items-center gap-2">
+            <i class="fa-regular fa-bell text-emerald-700"></i>
+            <span>Notifications ({{ unreadNotificationsCount }} non lues)</span>
+          </h3>
+          <button @click="showNotificationsPanel = false" class="text-slate-400 hover:text-slate-700 cursor-pointer">
+            <i class="fa-solid fa-xmark text-lg"></i>
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 text-[11px]">
+          <button
+            type="button"
+            @click="requestBrowserNotificationPermission"
+            class="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer"
+          >
+            Activer alertes téléphone / PC
+          </button>
+          <button
+            v-if="unreadNotificationsCount > 0"
+            type="button"
+            @click="markAllNotificationsRead"
+            class="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
+          >
+            Tout marquer lu
+          </button>
+        </div>
+
+        <div class="space-y-2.5">
+          <div
+            v-for="notif in myNotifications"
+            :key="notif.id"
+            @click="markNotificationRead(notif)"
+            :class="notif.read ? 'bg-slate-50 border-slate-200 opacity-75' : 'bg-emerald-50/70 border-emerald-300'"
+            class="p-3.5 rounded-xl border cursor-pointer transition space-y-1"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
+                Pour : {{ notif.target_pole }}
+              </span>
+              <span class="text-[10px] text-slate-400">
+                {{ new Date(notif.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) }}
+              </span>
+            </div>
+            <div class="text-xs font-extrabold text-slate-900">{{ notif.title }}</div>
+            <p class="text-xs text-slate-700 whitespace-pre-wrap">{{ notif.message }}</p>
+          </div>
+
+          <div v-if="myNotifications.length === 0" class="text-center py-8 text-xs italic text-slate-400">
+            Aucune notification pour le moment.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
   <!-- MODALE AJOUT / MODIFICATION VILLAGE SOLIDAIRE -->
   <div v-if="showVillageModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
