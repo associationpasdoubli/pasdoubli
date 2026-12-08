@@ -2,7 +2,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { supabase } from '../../services/supabase';
 import { useToast } from '../../composables/useToast';
-
+import { jsPDF } from 'jspdf';
 const { triggerToast } = useToast();
 
 // ================= AUTHENTIFICATION & RÔLES ================= //
@@ -78,6 +78,7 @@ const canAccessTab = (tab) => {
   if (tab === 'annuaire_sponsors') return r === 'sponsor';
   if (tab === 'besoins_sponsors') return r === 'sponsor';
   if (tab === 'cagnotte') return r === 'tresorerie';
+  if (tab === 'factures_docs') return r === 'sponsor' || r === 'tresorerie';
   return false;
 };
 
@@ -104,7 +105,482 @@ const fundraisingCurrent = ref(0);
 const fundraisingGoal = ref(5000);
 const fundraisingParticipants = ref(0);
 const updatingFundraising = ref(false);
+// ================= GÉNÉRATION & VALIDATION FACTURES / ATTESTATIONS (SPONSORS & TRÉSORERIE) ================= //
+const ASSO_LEGAL_INFO = {
+  name: "ASSOCIATION PAS D'OUBLI",
+  address: 'Place, 37270 Athée-sur-Cher',
+  siren: '131136814',
+  siret: '13113681400012',
+  rna: 'W372021480',
+  ape: '94.99Z',
+  email: 'contact@pasdoubli.fr',
+  website: 'https://pasdoubli.fr',
+  eventLabel: 'Dimanche 23 mai 2027'
+};
 
+const financialDocuments = ref([]);
+const activeDocSection = ref('facture_sponsoring'); // 'facture_sponsoring' | 'attestation_don' | 'facture_materiel'
+const previewFinancialDoc = ref(null);
+const savingFinancialDoc = ref(false);
+
+const docSectionConfigs = [
+  {
+    id: 'facture_sponsoring',
+    title: '1. Facture — Sponsoring Financier',
+    prefix: 'FACT-2027-',
+    badge: 'bg-emerald-100 text-emerald-800 border-emerald-200'
+  },
+  {
+    id: 'attestation_don',
+    title: '2. Attestation de Don / Reçu',
+    prefix: 'DON-2027-',
+    badge: 'bg-sky-100 text-sky-800 border-sky-200'
+  },
+  {
+    id: 'facture_materiel',
+    title: '3. Facture — Dotation / Matériel',
+    prefix: 'PART-2027-',
+    badge: 'bg-amber-100 text-amber-800 border-amber-200'
+  }
+];
+
+const getNextDocNumber = (type) => {
+  const prefix = docSectionConfigs.find(c => c.id === type)?.prefix || 'DOC-2027-';
+  const maxNum = financialDocuments.value
+    .filter(d => d.doc_type === type)
+    .reduce((max, d) => {
+      const match = String(d.doc_number || '').match(/(\d+)\s*$/);
+      const num = match ? parseInt(match[1], 10) : 0;
+      return Math.max(max, num);
+    }, 0);
+
+  return `${prefix}${String(maxNum + 1).padStart(3, '0')}`;
+};
+
+const financialForms = ref({
+  facture_sponsoring: {
+    doc_number: 'FACT-2027-001',
+    issue_date: new Date().toISOString().slice(0, 10),
+    partner_name: '',
+    contact_name: '',
+    contact_role: '',
+    partner_address: '',
+    partner_siret: '',
+    amount: 0
+  },
+  attestation_don: {
+    doc_number: 'DON-2027-001',
+    issue_date: new Date().toISOString().slice(0, 10),
+    partner_type: 'Entreprise',
+    partner_name: '',
+    partner_address: '',
+    partner_contact_info: '',
+    amount: 0,
+    amount_words: '',
+    payment_mode: 'Virement bancaire'
+  },
+  facture_materiel: {
+    doc_number: 'PART-2027-001',
+    issue_date: new Date().toISOString().slice(0, 10),
+    partner_name: '',
+    contact_name: '',
+    contact_role: '',
+    partner_address: '',
+    partner_siret: '',
+    amount: 0,
+    material_details: ''
+  }
+});
+
+const fetchFinancialDocuments = async () => {
+  const { data } = await supabase
+    .from('financial_documents')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (data) {
+    financialDocuments.value = data;
+    financialForms.value.facture_sponsoring.doc_number = getNextDocNumber('facture_sponsoring');
+    financialForms.value.attestation_don.doc_number = getNextDocNumber('attestation_don');
+    financialForms.value.facture_materiel.doc_number = getNextDocNumber('facture_materiel');
+  }
+};
+
+const openPreviewBeforeSubmit = (type) => {
+  const f = financialForms.value[type];
+  if (!f.doc_number.trim() || !f.partner_name.trim()) {
+    triggerToast('Veuillez renseigner le numéro du document et le nom du partenaire.');
+    return;
+  }
+  previewFinancialDoc.value = {
+    ...f,
+    doc_type: type,
+    status: 'aperçu',
+    validated_by: null
+  };
+};
+
+const submitFinancialDocumentForValidation = async (type) => {
+  const f = financialForms.value[type];
+  if (!f.doc_number.trim() || !f.partner_name.trim()) {
+    triggerToast('Le numéro de document et le nom du partenaire sont obligatoires.');
+    return;
+  }
+
+  savingFinancialDoc.value = true;
+  try {
+    const payload = {
+      doc_type: type,
+      doc_number: f.doc_number.trim(),
+      issue_date: f.issue_date || new Date().toISOString().slice(0, 10),
+      partner_type: f.partner_type || 'Entreprise',
+      partner_name: f.partner_name.trim(),
+      contact_name: f.contact_name?.trim() || null,
+      contact_role: f.contact_role?.trim() || null,
+      partner_address: f.partner_address?.trim() || null,
+      partner_siret: f.partner_siret?.trim() || null,
+      partner_contact_info: f.partner_contact_info?.trim() || null,
+      amount: Number(f.amount) || 0,
+      amount_words: f.amount_words?.trim() || null,
+      payment_mode: f.payment_mode?.trim() || null,
+      material_details: f.material_details?.trim() || null,
+      created_by_role: userRoleTitle.value,
+      status: isDirection.value ? 'valide' : 'en_attente_validation',
+      validated_by: isDirection.value ? `Thomas Rodrigues (${userRoleTitle.value})` : null,
+      validated_at: isDirection.value ? new Date().toISOString() : null
+    };
+
+    const { data, error } = await supabase
+      .from('financial_documents')
+      .insert([payload])
+      .select();
+
+    if (error) throw error;
+
+    if (data?.[0]) {
+      financialDocuments.value.unshift(data[0]);
+    }
+
+    // Notifie la direction si créé par Sponsors ou Trésorerie
+    if (!isDirection.value) {
+      await supabase.from('notifications').insert([{
+        target_pole: 'direction',
+        title: `Document à signer : ${payload.doc_number}`,
+        message: `${userRoleTitle.value} a préparé le document ${payload.doc_number} pour ${payload.partner_name} (${payload.amount.toFixed(2)} €).`,
+        related_tab: 'factures_docs',
+        read: false
+      }]);
+    }
+
+    previewFinancialDoc.value = null;
+    // Réinitialise le formulaire et incrémente le numéro suivant
+    financialForms.value[type] = {
+      ...financialForms.value[type],
+      doc_number: getNextDocNumber(type),
+      partner_name: '',
+      contact_name: '',
+      contact_role: '',
+      partner_address: '',
+      partner_siret: '',
+      partner_contact_info: '',
+      amount: 0,
+      amount_words: '',
+      material_details: ''
+    };
+
+    triggerToast(
+      isDirection.value
+        ? 'Document validé, signé et prêt au téléchargement !'
+        : 'Document envoyé au Président / Vice-Présidente pour signature !'
+    );
+  } catch (err) {
+    console.error('Erreur création document financier :', err);
+    triggerToast(`Erreur : ${err.message || 'Vérifiez que ce numéro n’existe pas déjà.'}`);
+  } finally {
+    savingFinancialDoc.value = false;
+  }
+};
+
+const validateAndSignFinancialDoc = async (doc) => {
+  if (!isDirection.value) {
+    triggerToast('Seul le Président ou la Vice-Présidente peut apposer la signature.');
+    return;
+  }
+
+  const signerLabel = `Thomas Rodrigues — ${userRoleTitle.value}`;
+  const { error } = await supabase
+    .from('financial_documents')
+    .update({
+      status: 'valide',
+      validated_by: signerLabel,
+      validated_at: new Date().toISOString()
+    })
+    .eq('id', doc.id);
+
+  if (!error) {
+    doc.status = 'valide';
+    doc.validated_by = signerLabel;
+    doc.validated_at = new Date().toISOString();
+
+    // Notifie les pôles Sponsors & Trésorerie que le PDF signé est téléchargeable
+    await supabase.from('notifications').insert([
+      {
+        target_pole: 'sponsor',
+        title: `Document signé disponible : ${doc.doc_number}`,
+        message: `La présidence a validé et signé le document ${doc.doc_number} (${doc.partner_name}).`,
+        related_tab: 'factures_docs',
+        read: false
+      },
+      {
+        target_pole: 'tresorerie',
+        title: `Document signé disponible : ${doc.doc_number}`,
+        message: `La présidence a validé et signé le document ${doc.doc_number} (${doc.partner_name}).`,
+        related_tab: 'factures_docs',
+        read: false
+      }
+    ]);
+
+    triggerToast(`Document ${doc.doc_number} signé et débloqué au téléchargement !`);
+  }
+};
+
+const deleteFinancialDoc = async (id) => {
+  if (!confirm('Supprimer ce document ?')) return;
+  const { error } = await supabase.from('financial_documents').delete().eq('id', id);
+  if (!error) {
+    financialDocuments.value = financialDocuments.value.filter(d => d.id !== id);
+    financialForms.value.facture_sponsoring.doc_number = getNextDocNumber('facture_sponsoring');
+    financialForms.value.attestation_don.doc_number = getNextDocNumber('attestation_don');
+    financialForms.value.facture_materiel.doc_number = getNextDocNumber('facture_materiel');
+    triggerToast('Document supprimé.');
+  }
+};
+
+const loadSignatureDataUrl = () => {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => resolve(null);
+    img.src = '/signature-presidence.png';
+  });
+};
+
+const downloadSignedPdf = async (doc) => {
+  if (doc.status !== 'valide') {
+    triggerToast('Ce document doit être validé par la présidence avant téléchargement.');
+    return;
+  }
+
+  const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+  const dateFr = new Date(`${doc.issue_date}T00:00:00`).toLocaleDateString('fr-FR');
+  const amountFmt = `${Number(doc.amount || 0).toFixed(2).replace('.', ',')} €`;
+  const sigDataUrl = await loadSignatureDataUrl();
+
+  // En-tête Association
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(13);
+  pdf.setTextColor(7, 41, 27);
+  pdf.text(ASSO_LEGAL_INFO.name, 15, 18);
+
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(9);
+  pdf.setTextColor(60, 60, 60);
+  pdf.text('Association régie par la loi du 1er juillet 1901', 15, 23);
+  pdf.text(`Siège social : ${ASSO_LEGAL_INFO.address}`, 15, 28);
+  pdf.text(`N° RNA : ${ASSO_LEGAL_INFO.rna}  |  N° SIREN : ${ASSO_LEGAL_INFO.siren}  |  N° SIRET : ${ASSO_LEGAL_INFO.siret}  |  Code APE : ${ASSO_LEGAL_INFO.ape}`, 15, 33);
+  pdf.text(`E-mail : ${ASSO_LEGAL_INFO.email}  |  Site web : ${ASSO_LEGAL_INFO.website}`, 15, 38);
+
+  pdf.setDrawColor(31, 122, 76);
+  pdf.setLineWidth(0.6);
+  pdf.line(15, 42, 195, 42);
+
+  let y = 52;
+
+  if (doc.doc_type === 'facture_sponsoring') {
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(18);
+    pdf.setTextColor(31, 122, 76);
+    pdf.text('FACTURE', 15, y);
+
+    pdf.setFontSize(11);
+    pdf.setTextColor(20, 20, 20);
+    pdf.text(`FACTURE N° ${doc.doc_number}`, 15, y + 7);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9.5);
+    pdf.text(`Date d'émission : ${dateFr}`, 15, y + 13);
+    pdf.text(`Date de l'événement : ${ASSO_LEGAL_INFO.eventLabel}`, 15, y + 18);
+
+    // Encadré Destinataire
+    pdf.setFillColor(248, 250, 252);
+    pdf.rect(110, y - 4, 85, 32, 'F');
+    pdf.setFont('helvetica', 'bold');
+    pdf.text('Destinataire :', 114, y + 2);
+    pdf.setFont('helvetica', 'normal');
+    pdf.text(`Facturé à : ${doc.partner_name}`, 114, y + 8);
+    if (doc.contact_name) pdf.text(`À l'attention de : ${doc.contact_name}${doc.contact_role ? ` (${doc.contact_role})` : ''}`, 114, y + 13);
+    if (doc.partner_address) pdf.text(`Adresse : ${doc.partner_address}`, 114, y + 18, { maxWidth: 78 });
+    if (doc.partner_siret) pdf.text(`N° SIRET / TVA : ${doc.partner_siret}`, 114, y + 25);
+
+    y += 38;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(11);
+    pdf.text('Détail des prestations', 15, y);
+    y += 5;
+
+    pdf.setFillColor(31, 122, 76);
+    pdf.rect(15, y, 180, 8, 'F');
+    pdf.setTextColor(255, 255, 255);
+    pdf.setFontSize(9);
+    pdf.text('Désignation de la prestation', 18, y + 5.5);
+    pdf.text('Qté', 132, y + 5.5);
+    pdf.text('Prix unit. net', 148, y + 5.5);
+    pdf.text('Total net', 176, y + 5.5);
+
+    y += 13;
+    pdf.setTextColor(20, 20, 20);
+    pdf.setFont('helvetica', 'bold');
+    pdf.text('Prestation de partenariat publicitaire (Sponsoring)', 18, y);
+    pdf.setFont('helvetica', 'normal');
+    const descLines = pdf.splitTextToSize(
+      "Événement sportif et solidaire « Pas d'Oubli » (Athée-sur-Cher, dimanche 23 mai 2027) organisé au profit de France Alzheimer 37.\nContreparties incluses : Présence du logo sur pasdoubli.fr, supports de communication officiels et visibilité village solidaire.",
+      108
+    );
+    pdf.text(descLines, 18, y + 5);
+    pdf.text('1', 134, y + 4);
+    pdf.text(amountFmt, 148, y + 4);
+    pdf.text(amountFmt, 174, y + 4);
+
+    y += 28;
+    pdf.setFillColor(240, 253, 244);
+    pdf.rect(15, y, 180, 9, 'F');
+    pdf.setFont('helvetica', 'bold');
+    pdf.text('TOTAL NET À PAYER', 18, y + 6);
+    pdf.text(amountFmt, 174, y + 6);
+
+    y += 16;
+    pdf.setFontSize(9.5);
+    pdf.text('Mentions légales et fiscales', 15, y);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8.5);
+    const legal1 = pdf.splitTextToSize(
+      "- TVA non applicable : Association régie par la loi du 1er juillet 1901, non assujettie à la TVA en vertu de l'article 293 B du CGI.\n- Régime fiscal : Prestation de parrainage avec contreparties publicitaires individualisées, déductible au titre de l'article 39-1-7° du CGI.\n- Règlement : À réception par virement bancaire ou chèque à l'ordre de l'« Association Pas d'Oubli ».",
+      180
+    );
+    pdf.text(legal1, 15, y + 5);
+    y += 26;
+  } else if (doc.doc_type === 'attestation_don') {
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(15);
+    pdf.setTextColor(31, 122, 76);
+    pdf.text('ATTESTATION DE DON / REÇU DE VERSEMENT', 15, y);
+    pdf.setFontSize(10);
+    pdf.setTextColor(40, 40, 40);
+    pdf.text(`(Hors dispositif de réduction d'impôt) — Réf. N° ${doc.doc_number}`, 15, y + 6);
+
+    y += 15;
+    pdf.setFont('helvetica', 'bold');
+    pdf.text('1. Identité du donateur', 15, y);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9);
+    pdf.text(`Nature : ${doc.partner_type || 'Entreprise'}  |  Nom / Raison sociale : ${doc.partner_name}`, 15, y + 6);
+    if (doc.partner_address) pdf.text(`Adresse : ${doc.partner_address}`, 15, y + 11);
+    if (doc.partner_contact_info) pdf.text(`Coordonnées : ${doc.partner_contact_info}`, 15, y + 16);
+
+    y += 24;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(10);
+    pdf.text('2. Détail et objet du versement', 15, y);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9);
+    pdf.text(`Montant versé : ${amountFmt}${doc.amount_words ? ` (${doc.amount_words})` : ''}`, 15, y + 6);
+    pdf.text(`Date du versement : ${dateFr}  |  Mode de règlement : ${doc.payment_mode || 'Virement bancaire'}`, 15, y + 11);
+    pdf.text("Événement soutenu : « Pas d'Oubli » du 23 mai 2027 à Athée-sur-Cher (au profit de France Alzheimer 37)", 15, y + 16);
+
+    y += 25;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(9.5);
+    pdf.text('3. Cadre juridique et mentions fiscales', 15, y);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8.5);
+    const legalDon = pdf.splitTextToSize(
+      "- Justificatif comptable : Le présent document atteste de la réalité du versement et tient lieu de pièce justificative comptable.\n- Absence de rescrit fiscal : L'Association Pas d'Oubli ne disposant pas d'un rescrit fiscal d'intérêt général, ce reçu ne constitue pas un reçu fiscal Cerfa n° 11580 et n'ouvre pas droit aux réductions d'impôt des articles 200 et 238 bis du CGI.\n- Absence de contrepartie : Aucune contrepartie publicitaire n'a été consentie en échange de ce don.",
+      180
+    );
+    pdf.text(legalDon, 15, y + 5);
+    y += 28;
+  } else {
+    // facture_materiel
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(14);
+    pdf.setTextColor(31, 122, 76);
+    pdf.text('FACTURE DE PARTENARIAT MATÉRIEL / DOTATION', 15, y);
+    pdf.setFontSize(10);
+    pdf.setTextColor(30, 30, 30);
+    pdf.text(`Numéro : ${doc.doc_number}  |  Date d'émission : ${dateFr}`, 15, y + 6);
+
+    y += 14;
+    pdf.setFont('helvetica', 'bold');
+    pdf.text('Partenaire :', 15, y);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9);
+    pdf.text(`Entreprise : ${doc.partner_name}${doc.contact_name ? ` — À l'attention de ${doc.contact_name}` : ''}`, 15, y + 6);
+    if (doc.partner_address) pdf.text(`Adresse : ${doc.partner_address}`, 15, y + 11);
+    if (doc.partner_siret) pdf.text(`N° SIRET : ${doc.partner_siret}`, 15, y + 16);
+
+    y += 24;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(10);
+    pdf.text("Décompte de l'échange marchandise", 15, y);
+    y += 6;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9);
+    pdf.text(`• Prestation de visibilité et communication (Sponsoring 23 mai 2027) : + ${amountFmt}`, 15, y);
+    const matLines = pdf.splitTextToSize(`• Compensation par fourniture en nature (Dotation matériel : ${doc.material_details || 'Matériel fourni'}) : - ${amountFmt}`, 180);
+    pdf.text(matLines, 15, y + 6);
+
+    y += 20;
+    pdf.setFillColor(240, 253, 244);
+    pdf.rect(15, y, 180, 9, 'F');
+    pdf.setFont('helvetica', 'bold');
+    pdf.text('SOLDE FINANCIER À RÉGLER PAR LE PARTENAIRE : 0,00 €', 18, y + 6);
+
+    y += 15;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8.5);
+    const legalMat = pdf.splitTextToSize(
+      "TVA non applicable, art. 293 B du CGI. Facture réglée intégralement par compensation en nature (échange marchandise) valant justificatif comptable de sortie de stock / mise à disposition de matériel.",
+      180
+    );
+    pdf.text(legalMat, 15, y);
+    y += 16;
+  }
+
+  // Bloc Validation & Signature Présidentielle
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(9.5);
+  pdf.setTextColor(20, 20, 20);
+  pdf.text(`Fait à Athée-sur-Cher, le ${dateFr}`, 120, y + 6);
+  pdf.text("Pour l'Association Pas d'Oubli,", 120, y + 11);
+  pdf.setFont('helvetica', 'normal');
+  pdf.text(doc.validated_by || 'Thomas Rodrigues — Président', 120, y + 16);
+
+  if (sigDataUrl) {
+    pdf.addImage(sigDataUrl, 'PNG', 122, y + 18, 48, 22);
+  }
+
+  // Nom du fichier géré au niveau du numéro (ex: FACT-2027-001.pdf)
+  const cleanFileName = `${doc.doc_number.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+  pdf.save(cleanFileName);
+  triggerToast(`PDF ${cleanFileName} téléchargé !`);
+};
 // ================= KANBAN UNIFIÉ (POST-IT, DATE, ÉTAPES & COMMENTAIRES) ================= //
 const tasks = ref([]);
 const steps = ref([]);
@@ -802,6 +1278,9 @@ const loadPermittedData = async () => {
   subscribeToMaterialDiscussions();
   if (canAccessTab('documents') || isDirection.value) {
   fetchEventDocuments();
+}
+if (canAccessTab('factures_docs') === true){
+  fetchFinancialDocuments()
 }
   if (isDirection.value) {
     fetchProgramAndSettings();
@@ -2801,7 +3280,15 @@ const sendDiscussionMessage = async () => {
             <i class="fa-solid fa-hand-holding-dollar text-xs"></i>
             <span>Actualiser Cagnotte</span>
           </button>
-
+          <button
+  v-if="canAccessTab('factures_docs')"
+  @click="selectAdminTab('factures_docs')"
+  :class="currentTab === 'factures_docs' ? 'text-emerald-700 border-b-2 border-emerald-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 border-b-2 border-transparent font-medium'"
+  class="pb-3.5 text-sm transition-all cursor-pointer flex items-center gap-2 select-none"
+>
+  <i class="fa-solid fa-file-signature text-xs"></i>
+  <span>Factures & Attestations ({{ financialDocuments.length }})</span>
+</button>
           <button
             v-if="canAccessTab('photos')"
             @click="currentTab = 'photos'"
@@ -2963,7 +3450,20 @@ const sendDiscussionMessage = async () => {
                 <i class="fa-solid fa-hand-holding-dollar w-4 text-center"></i>
                 <span>Actualiser Cagnotte</span>
               </button>
-
+              <button
+                v-if="canAccessTab('factures_docs')"
+                @click="selectAdminTab('factures_docs')"
+                :class="currentTab === 'factures_docs' ? 'bg-emerald-700 text-white font-bold shadow-xs' : 'text-slate-700 hover:bg-slate-100 font-medium'"
+                class="w-full px-4 py-3 rounded-xl text-xs flex items-center justify-between transition cursor-pointer text-left"
+              >
+                <span class="flex items-center gap-3">
+                  <i class="fa-solid fa-file-signature w-4 text-center"></i>
+                  <span>Factures & Attestations</span>
+                </span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="currentTab === 'factures_docs' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'">
+                  {{ financialDocuments.length }}
+                </span>
+              </button>
               <button
                 v-if="canAccessTab('photos')"
                 @click="selectAdminTab('photos')"
@@ -4914,6 +5414,304 @@ const sendDiscussionMessage = async () => {
           </div>
         </div>
       </div>
+      <!-- ================= VUE FACTURES & ATTESTATIONS (SPONSORS, TRÉSORERIE & PRÉSIDENCE) ================= -->
+<div v-if="currentTab === 'factures_docs' && canAccessTab('factures_docs')" class="space-y-6">
+  <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5">
+    <div class="flex items-center justify-between flex-wrap gap-3">
+      <div>
+        <h2 class="text-xl font-black text-slate-900 flex items-center gap-2">
+          <i class="fa-solid fa-file-signature text-emerald-600"></i>
+          <span>Génération de Factures & Attestations PDF</span>
+        </h2>
+        <p class="text-xs text-slate-500 mt-0.5">
+          Préparez le document, vérifiez l'aperçu, puis soumettez-le au Président / Vice-Présidente pour signature et téléchargement PDF.
+        </p>
+      </div>
+
+      <div class="text-[11px] bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-slate-600">
+        <strong>{{ ASSO_LEGAL_INFO.name }}</strong> • RNA {{ ASSO_LEGAL_INFO.rna }} • SIRET {{ ASSO_LEGAL_INFO.siret }} • APE {{ ASSO_LEGAL_INFO.ape }}
+      </div>
+    </div>
+
+    <!-- Sélecteur des 3 sections -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <button
+        v-for="sec in docSectionConfigs"
+        :key="sec.id"
+        type="button"
+        @click="activeDocSection = sec.id"
+        :class="activeDocSection === sec.id
+          ? 'bg-emerald-700 text-white border-emerald-700 font-extrabold shadow-xs'
+          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 font-bold'"
+        class="p-3.5 rounded-xl border text-xs text-left transition cursor-pointer"
+      >
+        {{ sec.title }}
+      </button>
+    </div>
+
+    <!-- SECTION 1 : FACTURE SPONSORING FINANCIER -->
+    <div v-if="activeDocSection === 'facture_sponsoring'" class="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
+      <h3 class="text-sm font-black text-slate-900">1. Facture — Sponsoring Financier</h3>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Numéro de facture (Nom du PDF) *</label>
+          <input v-model="financialForms.facture_sponsoring.doc_number" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Date d'émission *</label>
+          <input v-model="financialForms.facture_sponsoring.issue_date" type="date" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Montant net (€) *</label>
+          <input v-model.number="financialForms.facture_sponsoring.amount" type="number" step="0.01" min="0" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Entreprise partenaire *</label>
+          <input v-model="financialForms.facture_sponsoring.partner_name" type="text" placeholder="Raison sociale" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">À l'attention de</label>
+          <input v-model="financialForms.facture_sponsoring.contact_name" type="text" placeholder="Prénom Nom" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Fonction</label>
+          <input v-model="financialForms.facture_sponsoring.contact_role" type="text" placeholder="Ex. Gérant, Directeur..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Adresse complète de l'entreprise</label>
+          <input v-model="financialForms.facture_sponsoring.partner_address" type="text" placeholder="Rue, Code postal, Ville" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">N° SIRET / TVA partenaire</label>
+          <input v-model="financialForms.facture_sponsoring.partner_siret" type="text" placeholder="14 chiffres" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white" />
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2.5 pt-2">
+        <button type="button" @click="openPreviewBeforeSubmit('facture_sponsoring')" class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs cursor-pointer">
+          <i class="fa-regular fa-eye mr-1.5"></i>Visuel avant validation
+        </button>
+        <button type="button" @click="submitFinancialDocumentForValidation('facture_sponsoring')" :disabled="savingFinancialDoc" class="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer">
+          {{ isDirection ? 'Valider et signer directement' : 'Envoyer à la Présidence pour signature' }}
+        </button>
+      </div>
+    </div>
+
+    <!-- SECTION 2 : ATTESTATION DE DON -->
+    <div v-if="activeDocSection === 'attestation_don'" class="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
+      <h3 class="text-sm font-black text-slate-900">2. Attestation de Don / Reçu de Versement (Hors réduction d'impôt)</h3>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Référence (Nom du PDF) *</label>
+          <input v-model="financialForms.attestation_don.doc_number" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Date du versement *</label>
+          <input v-model="financialForms.attestation_don.issue_date" type="date" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Nature du donateur</label>
+          <select v-model="financialForms.attestation_don.partner_type" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+            <option value="Entreprise">Entreprise</option>
+            <option value="Particulier">Particulier</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Nom / Raison sociale *</label>
+          <input v-model="financialForms.attestation_don.partner_name" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Adresse complète</label>
+          <input v-model="financialForms.attestation_don.partner_address" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Téléphone / E-mail</label>
+          <input v-model="financialForms.attestation_don.partner_contact_info" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Montant versé (€) *</label>
+          <input v-model.number="financialForms.attestation_don.amount" type="number" step="0.01" min="0" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Montant en toutes lettres</label>
+          <input v-model="financialForms.attestation_don.amount_words" type="text" placeholder="Ex. Deux cents euros" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Mode de règlement</label>
+          <input v-model="financialForms.attestation_don.payment_mode" type="text" placeholder="Virement / Chèque n°... / Espèces" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2.5 pt-2">
+        <button type="button" @click="openPreviewBeforeSubmit('attestation_don')" class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs cursor-pointer">
+          <i class="fa-regular fa-eye mr-1.5"></i>Visuel avant validation
+        </button>
+        <button type="button" @click="submitFinancialDocumentForValidation('attestation_don')" :disabled="savingFinancialDoc" class="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer">
+          {{ isDirection ? 'Valider et signer directement' : 'Envoyer à la Présidence pour signature' }}
+        </button>
+      </div>
+    </div>
+
+    <!-- SECTION 3 : FACTURE DOTATION / PARTENARIAT MATÉRIEL -->
+    <div v-if="activeDocSection === 'facture_materiel'" class="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
+      <h3 class="text-sm font-black text-slate-900">3. Facture de Partenariat Matériel / Dotation (Échange Marchandise)</h3>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Numéro de facture (Nom du PDF) *</label>
+          <input v-model="financialForms.facture_materiel.doc_number" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Date d'émission *</label>
+          <input v-model="financialForms.facture_materiel.issue_date" type="date" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Valorisation (€) *</label>
+          <input v-model.number="financialForms.facture_materiel.amount" type="number" step="0.01" min="0" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Entreprise partenaire *</label>
+          <input v-model="financialForms.facture_materiel.partner_name" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">À l'attention de</label>
+          <input v-model="financialForms.facture_materiel.contact_name" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Fonction</label>
+          <input v-model="financialForms.facture_materiel.contact_role" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Adresse</label>
+          <input v-model="financialForms.facture_materiel.partner_address" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">N° SIRET partenaire</label>
+          <input v-model="financialForms.facture_materiel.partner_siret" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white" />
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Détail du matériel remis (dotation) *</label>
+        <textarea v-model="financialForms.facture_materiel.material_details" rows="2" placeholder="Ex. 40 t-shirts personnalisés, packs d'eau, ravitaillements, lots podium..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"></textarea>
+      </div>
+
+      <div class="flex justify-end gap-2.5 pt-2">
+        <button type="button" @click="openPreviewBeforeSubmit('facture_materiel')" class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs cursor-pointer">
+          <i class="fa-regular fa-eye mr-1.5"></i>Visuel avant validation
+        </button>
+        <button type="button" @click="submitFinancialDocumentForValidation('facture_materiel')" :disabled="savingFinancialDoc" class="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer">
+          {{ isDirection ? 'Valider et signer directement' : 'Envoyer à la Présidence pour signature' }}
+        </button>
+      </div>
+    </div>
+
+    <!-- HISTORIQUE & CIRCUIT DE VALIDATION / TÉLÉCHARGEMENT PDF -->
+    <div class="space-y-3 pt-2">
+      <h3 class="text-sm font-black text-slate-900">Suivi des documents, validation Présidence & téléchargement PDF</h3>
+
+      <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-extrabold">
+              <th class="p-3">Numéro / Fichier</th>
+              <th class="p-3">Type</th>
+              <th class="p-3">Partenaire / Donateur</th>
+              <th class="p-3">Montant / Valorisation</th>
+              <th class="p-3">Statut Signature</th>
+              <th class="p-3 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <tr v-for="doc in financialDocuments" :key="doc.id" class="hover:bg-slate-50/70">
+              <td class="p-3 font-mono font-black text-slate-900">{{ doc.doc_number }}.pdf</td>
+              <td class="p-3">
+                <span :class="[docSectionConfigs.find(c => c.id === doc.doc_type)?.badge, 'px-2 py-0.5 rounded text-[10px] font-bold border']">
+                  {{ docSectionConfigs.find(c => c.id === doc.doc_type)?.title }}
+                </span>
+              </td>
+              <td class="p-3 font-bold text-slate-800">{{ doc.partner_name }}</td>
+              <td class="p-3 font-mono font-bold text-emerald-800">{{ Number(doc.amount || 0).toFixed(2) }} €</td>
+              <td class="p-3">
+                <span v-if="doc.status === 'valide'" class="px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-black inline-flex items-center gap-1">
+                  <i class="fa-solid fa-signature"></i>
+                  <span>Signé ({{ doc.validated_by }})</span>
+                </span>
+                <span v-else class="px-2.5 py-1 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
+                  <i class="fa-regular fa-clock"></i>
+                  <span>En attente Président / Vice-Présidente</span>
+                </span>
+              </td>
+              <td class="p-3 text-right whitespace-nowrap space-x-1.5">
+                <button
+                  type="button"
+                  @click="previewFinancialDoc = doc"
+                  class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-[11px] cursor-pointer"
+                  title="Aperçu"
+                >
+                  <i class="fa-regular fa-eye"></i>
+                </button>
+
+                <button
+                  v-if="isDirection && doc.status !== 'valide'"
+                  type="button"
+                  @click="validateAndSignFinancialDoc(doc)"
+                  class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer"
+                >
+                  <i class="fa-solid fa-pen-nib mr-1"></i>Valider & Signer
+                </button>
+
+                <button
+                  v-if="doc.status === 'valide'"
+                  type="button"
+                  @click="downloadSignedPdf(doc)"
+                  class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px] cursor-pointer"
+                >
+                  <i class="fa-solid fa-file-pdf mr-1"></i>Télécharger PDF
+                </button>
+
+                <button
+                  type="button"
+                  @click="deleteFinancialDoc(doc.id)"
+                  class="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                  title="Supprimer"
+                >
+                  <i class="fa-solid fa-trash text-xs"></i>
+                </button>
+              </td>
+            </tr>
+
+            <tr v-if="financialDocuments.length === 0">
+              <td colspan="6" class="p-8 text-center text-xs italic text-slate-400">
+                Aucun document généré pour le moment.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
       <!-- ================= VUE DOCUMENTS OFFICIELS ================= -->
 <div v-if="currentTab === 'documents' && canAccessTab('documents')" class="space-y-6">
   <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-6">
@@ -5065,6 +5863,203 @@ const sendDiscussionMessage = async () => {
         </div>
       </div>
 
+    </div>
+  </div>
+<!-- MODALE APERÇU VISUEL DOCUMENT FINANCIER -->
+<div v-if="previewFinancialDoc" @click.self="previewFinancialDoc = null" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-3xl w-full shadow-2xl relative flex flex-col max-h-[92vh] overflow-hidden">
+      
+      <!-- Barre supérieure de la fenêtre d'aperçu -->
+      <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <i class="fa-regular fa-file-pdf text-emerald-400"></i>
+          <span class="font-mono font-black text-xs">{{ previewFinancialDoc.doc_number }}.pdf</span>
+          <span
+            v-if="previewFinancialDoc.status === 'valide'"
+            class="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold"
+          >
+            Signé
+          </span>
+          <span
+            v-else
+            class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 text-[10px] font-bold"
+          >
+            Aperçu avant validation
+          </span>
+        </div>
+        <button @click="previewFinancialDoc = null" class="text-slate-300 hover:text-white cursor-pointer">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+
+      <!-- Corps du document (feuille A4 défilante) -->
+      <div class="p-6 sm:p-8 overflow-y-auto space-y-6 flex-1 text-xs text-slate-800">
+        <!-- En-tête Association -->
+        <div class="border-b-2 border-emerald-700 pb-4 flex flex-col sm:flex-row sm:justify-between gap-4">
+          <div class="space-y-0.5">
+            <div class="font-black text-base text-[#07291b]">{{ ASSO_LEGAL_INFO.name }}</div>
+            <div class="text-slate-600">Association régie par la loi du 1er juillet 1901</div>
+            <div class="text-slate-600">Siège social : {{ ASSO_LEGAL_INFO.address }}</div>
+            <div class="text-slate-700 font-mono text-[11px] pt-1">
+              RNA : {{ ASSO_LEGAL_INFO.rna }} • SIREN : {{ ASSO_LEGAL_INFO.siren }} • SIRET : {{ ASSO_LEGAL_INFO.siret }} • APE : {{ ASSO_LEGAL_INFO.ape }}
+            </div>
+            <div class="text-slate-500 text-[11px]">{{ ASSO_LEGAL_INFO.email }} • {{ ASSO_LEGAL_INFO.website }}</div>
+          </div>
+
+          <div class="sm:text-right space-y-1 flex-shrink-0">
+            <div class="text-sm font-black uppercase text-emerald-800">
+              {{ previewFinancialDoc.doc_type === 'facture_sponsoring'
+                ? 'FACTURE'
+                : previewFinancialDoc.doc_type === 'attestation_don'
+                  ? 'ATTESTATION DE DON'
+                  : 'FACTURE DOTATION' }}
+            </div>
+            <div class="font-mono font-black text-slate-900">N° {{ previewFinancialDoc.doc_number }}</div>
+            <div class="text-slate-500">Émise le : {{ new Date(`${previewFinancialDoc.issue_date}T00:00:00`).toLocaleDateString('fr-FR') }}</div>
+            <div class="text-slate-500">Événement : {{ ASSO_LEGAL_INFO.eventLabel }}</div>
+          </div>
+        </div>
+
+        <!-- Encadré Destinataire / Donateur -->
+        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+          <div class="font-black uppercase text-[10px] text-slate-500">
+            {{ previewFinancialDoc.doc_type === 'attestation_don' ? 'Identité du donateur' : 'Destinataire / Partenaire' }}
+          </div>
+          <div class="text-sm font-black text-slate-900">
+            {{ previewFinancialDoc.partner_name }}
+            <span v-if="previewFinancialDoc.doc_type === 'attestation_don' && previewFinancialDoc.partner_type" class="text-xs font-normal text-slate-500">
+              ({{ previewFinancialDoc.partner_type }})
+            </span>
+          </div>
+          <div v-if="previewFinancialDoc.contact_name" class="text-slate-700">
+            À l'attention de : <strong>{{ previewFinancialDoc.contact_name }}</strong>
+            <span v-if="previewFinancialDoc.contact_role"> — {{ previewFinancialDoc.contact_role }}</span>
+          </div>
+          <div v-if="previewFinancialDoc.partner_address" class="text-slate-600">{{ previewFinancialDoc.partner_address }}</div>
+          <div v-if="previewFinancialDoc.partner_siret" class="font-mono text-slate-600">SIRET / TVA : {{ previewFinancialDoc.partner_siret }}</div>
+          <div v-if="previewFinancialDoc.partner_contact_info" class="text-slate-600">{{ previewFinancialDoc.partner_contact_info }}</div>
+        </div>
+
+        <!-- Détail financier selon le modèle -->
+        <div class="rounded-2xl border border-slate-200 overflow-hidden">
+          <div class="bg-emerald-800 text-white px-4 py-2.5 font-bold flex justify-between">
+            <span>Désignation</span>
+            <span>Montant</span>
+          </div>
+
+          <div class="p-4 space-y-3 bg-white">
+            <div class="flex items-start justify-between gap-4">
+              <div class="space-y-1">
+                <div class="font-black text-slate-900">
+                  {{ previewFinancialDoc.doc_type === 'facture_sponsoring'
+                    ? 'Prestation de partenariat publicitaire (Sponsoring)'
+                    : previewFinancialDoc.doc_type === 'attestation_don'
+                      ? 'Don manuel désintéressé (Hors réduction d’impôt)'
+                      : 'Prestation de visibilité & communication (Échange marchandise)' }}
+                </div>
+                <p class="text-slate-600 leading-relaxed">
+                  {{ previewFinancialDoc.doc_type === 'facture_sponsoring'
+                    ? 'Présence du logo sur pasdoubli.fr, supports officiels et village solidaire le dimanche 23 mai 2027 à Athée-sur-Cher (au profit de France Alzheimer 37).'
+                    : previewFinancialDoc.doc_type === 'attestation_don'
+                      ? `Versement effectué le ${new Date(`${previewFinancialDoc.issue_date}T00:00:00`).toLocaleDateString('fr-FR')} par ${previewFinancialDoc.payment_mode || 'Virement bancaire'} au profit de l'événement « Pas d'Oubli ».`
+                      : `Compensation par fourniture en nature : ${previewFinancialDoc.material_details || 'Dotation matériel'}.` }}
+                </p>
+              </div>
+              <div class="font-mono font-black text-sm text-emerald-800 whitespace-nowrap">
+                {{ Number(previewFinancialDoc.amount || 0).toFixed(2) }} €
+              </div>
+            </div>
+
+            <div v-if="previewFinancialDoc.doc_type === 'facture_materiel'" class="flex items-center justify-between pt-2 border-t border-slate-100 text-slate-600">
+              <span>Compensation par dotation matériel en nature</span>
+              <span class="font-mono font-bold">- {{ Number(previewFinancialDoc.amount || 0).toFixed(2) }} €</span>
+            </div>
+
+            <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between font-black text-emerald-950">
+              <span>
+                {{ previewFinancialDoc.doc_type === 'facture_materiel'
+                  ? 'SOLDE FINANCIER À RÉGLER PAR LE PARTENAIRE'
+                  : previewFinancialDoc.doc_type === 'attestation_don'
+                    ? 'TOTAL DU VERSEMENT REÇU'
+                    : 'TOTAL NET À PAYER' }}
+              </span>
+              <span class="font-mono text-sm">
+                {{ previewFinancialDoc.doc_type === 'facture_materiel' ? '0,00 €' : `${Number(previewFinancialDoc.amount || 0).toFixed(2)} €` }}
+              </span>
+            </div>
+
+            <p v-if="previewFinancialDoc.amount_words" class="text-[11px] text-slate-600">
+              Somme en toutes lettres : <strong>{{ previewFinancialDoc.amount_words }}</strong>
+            </p>
+          </div>
+        </div>
+
+        <!-- Mentions légales + Bloc Signature -->
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end pt-2">
+          <div class="sm:col-span-7 text-[11px] text-slate-500 space-y-1 leading-relaxed">
+            <p><strong>TVA non applicable :</strong> Association régie par la loi du 1er juillet 1901, non assujettie à la TVA (art. 293 B du CGI).</p>
+            <p v-if="previewFinancialDoc.doc_type === 'attestation_don'">
+              Ce reçu ne constitue pas un reçu fiscal Cerfa n° 11580 et n'ouvre pas droit aux réductions d'impôt (art. 200 et 238 bis du CGI).
+            </p>
+            <p v-else-if="previewFinancialDoc.doc_type === 'facture_sponsoring'">
+              Dépense déductible au titre des frais de parrainage / publicité (art. 39-1-7° du CGI).
+            </p>
+          </div>
+
+          <div class="sm:col-span-5 p-4 rounded-2xl border border-slate-200 bg-slate-50 text-center space-y-1.5">
+            <div class="font-bold text-slate-800">Pour l'Association Pas d'Oubli</div>
+            <div class="text-[11px] text-slate-600">{{ previewFinancialDoc.validated_by || 'Thomas Rodrigues — Président' }}</div>
+            <img
+              v-if="previewFinancialDoc.status === 'valide'"
+              src="/signature-presidence.png"
+              alt="Signature Présidence"
+              class="h-14 mx-auto object-contain"
+            />
+            <div v-else class="py-2.5 px-2 text-[10px] italic text-amber-800 bg-amber-50 rounded-xl border border-amber-200">
+              Signature apposée après validation par le Président ou la Vice-Présidente
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pied de modale d'aperçu (à l'intérieur de la boîte blanche) -->
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5 flex-wrap">
+        <button
+          type="button"
+          @click="previewFinancialDoc = null"
+          class="px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 font-bold text-xs hover:bg-slate-100 cursor-pointer"
+        >
+          Fermer
+        </button>
+
+        <button
+          v-if="previewFinancialDoc.status === 'aperçu'"
+          type="button"
+          @click="submitFinancialDocumentForValidation(previewFinancialDoc.doc_type)"
+          :disabled="savingFinancialDoc"
+          class="px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer"
+        >
+          {{ isDirection ? 'Valider et signer maintenant' : 'Confirmer et envoyer à la Présidence' }}
+        </button>
+
+        <button
+          v-else-if="isDirection && previewFinancialDoc.status !== 'valide'"
+          type="button"
+          @click="validateAndSignFinancialDoc(previewFinancialDoc)"
+          class="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer"
+        >
+          <i class="fa-solid fa-pen-nib mr-1"></i>Valider & Apposer ma signature
+        </button>
+
+        <button
+          v-else-if="previewFinancialDoc.status === 'valide'"
+          type="button"
+          @click="downloadSignedPdf(previewFinancialDoc)"
+          class="px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer"
+        >
+          <i class="fa-solid fa-file-pdf mr-1"></i>Télécharger {{ previewFinancialDoc.doc_number }}.pdf
+        </button>
+      </div>
     </div>
   </div>
   <!-- MODALE SUIVI DISCUSSION BESOIN MATÉRIEL -->
