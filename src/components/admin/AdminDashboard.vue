@@ -5,6 +5,24 @@ import { useToast } from '../../composables/useToast';
 import { jsPDF } from 'jspdf';
 const { triggerToast } = useToast();
 
+// ================= MENTIONS LÉGALES & BANCAIRES ASSOCIATION ================= //
+const ASSO_LEGAL_INFO = {
+  name: "ASSOCIATION PAS D'OUBLI",
+  legalStatus: "Association régie par la loi du 1er juillet 1901",
+  address: "18 rue de saint martin le beau, 37270 Athée sur cher",
+  street: "18 rue de saint martin le beau",
+  city: "37270 Athée sur cher",
+  siret: "13113681400012",
+  siren: "131136814",
+  rna: "W372021480",
+  ape: "94.99Z",
+  email: "contact@pasdoubli.fr",
+  website: "pasdoubli.fr",
+  eventLabel: "23/05/2027 — Athée-sur-Cher (37)",
+  iban: "FR76 1940 6370 0367 2141 6063 028",
+  bic: "AGRIFRPP894"
+};
+
 // ================= AUTHENTIFICATION & RÔLES ================= //
 const user = ref(null);
 const userProfile = ref(null);
@@ -105,19 +123,8 @@ const fundraisingCurrent = ref(0);
 const fundraisingGoal = ref(5000);
 const fundraisingParticipants = ref(0);
 const updatingFundraising = ref(false);
-// ================= GÉNÉRATION & VALIDATION FACTURES / ATTESTATIONS (SPONSORS & TRÉSORERIE) ================= //
-const ASSO_LEGAL_INFO = {
-  name: "ASSOCIATION PAS D'OUBLI",
-  address: 'Place, 37270 Athée-sur-Cher',
-  siren: '131136814',
-  siret: '13113681400012',
-  rna: 'W372021480',
-  ape: '94.99Z',
-  email: 'contact@pasdoubli.fr',
-  website: 'https://pasdoubli.fr',
-  eventLabel: 'Dimanche 23 mai 2027'
-};
 
+// ================= GÉNÉRATION & VALIDATION FACTURES / ATTESTATIONS (SPONSORS & TRÉSORERIE) ================= //
 const financialDocuments = ref([]);
 const activeDocSection = ref('facture_sponsoring'); // 'facture_sponsoring' | 'attestation_don' | 'facture_materiel'
 const previewFinancialDoc = ref(null);
@@ -127,25 +134,25 @@ const docSectionConfigs = [
   {
     id: 'facture_sponsoring',
     title: '1. Facture — Sponsoring Financier',
-    prefix: 'FACT-2027-',
+    prefix: '2026-',
     badge: 'bg-emerald-100 text-emerald-800 border-emerald-200'
   },
   {
     id: 'attestation_don',
     title: '2. Attestation de Don / Reçu',
-    prefix: 'DON-2027-',
+    prefix: 'DON-2026-',
     badge: 'bg-sky-100 text-sky-800 border-sky-200'
   },
   {
     id: 'facture_materiel',
     title: '3. Facture — Dotation / Matériel',
-    prefix: 'PART-2027-',
+    prefix: 'PART-2026-',
     badge: 'bg-amber-100 text-amber-800 border-amber-200'
   }
 ];
 
 const getNextDocNumber = (type) => {
-  const prefix = docSectionConfigs.find(c => c.id === type)?.prefix || 'DOC-2027-';
+  const prefix = docSectionConfigs.find(c => c.id === type)?.prefix || '2026-';
   const maxNum = financialDocuments.value
     .filter(d => d.doc_type === type)
     .reduce((max, d) => {
@@ -157,21 +164,36 @@ const getNextDocNumber = (type) => {
   return `${prefix}${String(maxNum + 1).padStart(3, '0')}`;
 };
 
+const addDaysToDateStr = (dateStr, days = 30) => {
+  if (!dateStr) return '';
+  const d = new Date(`${dateStr}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+
+const formatDateFr = (dateStr) => {
+  if (!dateStr) return '';
+  return new Date(`${dateStr}T00:00:00`).toLocaleDateString('fr-FR');
+};
+
 const financialForms = ref({
   facture_sponsoring: {
-    doc_number: 'FACT-2027-001',
+    doc_number: '2026-001',
     issue_date: new Date().toISOString().slice(0, 10),
+    due_date: addDaysToDateStr(new Date().toISOString().slice(0, 10), 30),
+    event_date_location: '23/05/2027 — Athée-sur-Cher',
     partner_name: '',
     contact_name: '',
     contact_role: '',
     partner_address: '',
     partner_siret: '',
+    quantity: 1,
     amount: 0,
     counterpart_pack: 'pack_supporter',
     custom_counterpart: ''
   },
   attestation_don: {
-    doc_number: 'DON-2027-001',
+    doc_number: 'DON-2026-001',
     issue_date: new Date().toISOString().slice(0, 10),
     partner_type: 'Entreprise',
     partner_name: '',
@@ -182,19 +204,48 @@ const financialForms = ref({
     payment_mode: 'Virement bancaire'
   },
   facture_materiel: {
-    doc_number: 'PART-2027-001',
+    doc_number: 'PART-2026-001',
     issue_date: new Date().toISOString().slice(0, 10),
+    due_date: addDaysToDateStr(new Date().toISOString().slice(0, 10), 30),
+    event_date_location: '23/05/2027 — Athée-sur-Cher',
     partner_name: '',
     contact_name: '',
     contact_role: '',
     partner_address: '',
     partner_siret: '',
-    amount: 0,
-    material_details: '',
+    items: [
+      { description: '', unit_price: 0, quantity: 1 }
+    ],
     counterpart_pack: 'pack_supporter',
     custom_counterpart: ''
   }
 });
+
+// Ajout / suppression de lignes sur la facture matériel
+const addMaterialLine = () => {
+  financialForms.value.facture_materiel.items.push({
+    description: '',
+    unit_price: 0,
+    quantity: 1
+  });
+};
+
+const removeMaterialLine = (index) => {
+  if (financialForms.value.facture_materiel.items.length > 1) {
+    financialForms.value.facture_materiel.items.splice(index, 1);
+  }
+};
+
+// Calcul du total d'une facture matériel (formulaire ou document enregistré)
+const getMaterialDocTotal = (docOrForm) => {
+  if (Array.isArray(docOrForm?.items) && docOrForm.items.length > 0) {
+    return docOrForm.items.reduce(
+      (sum, item) => sum + (Number(item.unit_price) || 0) * (Number(item.quantity) || 0),
+      0
+    );
+  }
+  return (Number(docOrForm?.unit_price ?? docOrForm?.amount ?? 0)) * (Number(docOrForm?.quantity) || 1);
+};
 
 const fetchFinancialDocuments = async () => {
   const { data } = await supabase
@@ -224,9 +275,18 @@ const openPreviewBeforeSubmit = (type) => {
         ? (f.custom_counterpart?.trim() || '')
         : (counterpartOptions.find(o => o.id === f.counterpart_pack)?.details || '');
 
+  const cleanItems = type === 'facture_materiel'
+    ? f.items.filter(it => it.description?.trim())
+    : [];
+
   previewFinancialDoc.value = {
     ...f,
     doc_type: type,
+    due_date: f.due_date || addDaysToDateStr(f.issue_date, 30),
+    event_date_location: f.event_date_location || '23/05/2027 — Athée-sur-Cher',
+    items: cleanItems,
+    quantity: type === 'facture_materiel' ? cleanItems.reduce((s, i) => s + (Number(i.quantity) || 0), 0) : (Number(f.quantity) || 1),
+    amount: type === 'facture_materiel' ? getMaterialDocTotal({ items: cleanItems }) : Number(f.amount) || 0,
     counterparts_text: resolvedCounterparts,
     status: 'aperçu',
     validated_by: null
@@ -240,6 +300,21 @@ const submitFinancialDocumentForValidation = async (type) => {
     return;
   }
 
+  const cleanItems = type === 'facture_materiel'
+    ? f.items
+        .filter(it => it.description && it.description.trim())
+        .map(it => ({
+          description: it.description.trim(),
+          unit_price: Number(it.unit_price) || 0,
+          quantity: Number(it.quantity) || 1
+        }))
+    : [];
+
+  if (type === 'facture_materiel' && cleanItems.length === 0) {
+    triggerToast('Veuillez renseigner au moins une ligne de matériel.');
+    return;
+  }
+
   const resolvedCounterparts =
     type === 'attestation_don'
       ? null
@@ -249,10 +324,26 @@ const submitFinancialDocumentForValidation = async (type) => {
 
   savingFinancialDoc.value = true;
   try {
+    const qty = type === 'facture_materiel'
+      ? cleanItems.reduce((s, i) => s + i.quantity, 0)
+      : (Number(f.quantity) || 1);
+
+    const unitAmount = type === 'facture_materiel'
+      ? 0
+      : (Number(f.amount) || 0);
+
+    const totalAmount = type === 'attestation_don'
+      ? unitAmount
+      : type === 'facture_materiel'
+        ? getMaterialDocTotal({ items: cleanItems })
+        : unitAmount * qty;
+
     const payload = {
       doc_type: type,
       doc_number: f.doc_number.trim(),
       issue_date: f.issue_date || new Date().toISOString().slice(0, 10),
+      due_date: f.due_date || addDaysToDateStr(f.issue_date || new Date().toISOString().slice(0, 10), 30),
+      event_date_location: f.event_date_location?.trim() || '23/05/2027 — Athée-sur-Cher',
       partner_type: f.partner_type || 'Entreprise',
       partner_name: f.partner_name.trim(),
       contact_name: f.contact_name?.trim() || null,
@@ -260,10 +351,16 @@ const submitFinancialDocumentForValidation = async (type) => {
       partner_address: f.partner_address?.trim() || null,
       partner_siret: f.partner_siret?.trim() || null,
       partner_contact_info: f.partner_contact_info?.trim() || null,
-      amount: Number(f.amount) || 0,
+      quantity: qty,
+      unit_price: unitAmount,
+      amount: totalAmount,
+      iban: ASSO_LEGAL_INFO.iban,
       amount_words: f.amount_words?.trim() || null,
       payment_mode: f.payment_mode?.trim() || null,
-      material_details: f.material_details?.trim() || null,
+      material_details: type === 'facture_materiel'
+        ? cleanItems.map(i => `${i.description} (${i.quantity} × ${i.unit_price.toFixed(2)} €)`).join(' | ')
+        : null,
+      items: type === 'facture_materiel' ? cleanItems : null,
       counterpart_pack: type === 'attestation_don' ? null : (f.counterpart_pack || null),
       counterparts_text: resolvedCounterparts,
       created_by_role: userRoleTitle.value,
@@ -294,18 +391,22 @@ const submitFinancialDocumentForValidation = async (type) => {
     }
 
     previewFinancialDoc.value = null;
+    const todayIso = new Date().toISOString().slice(0, 10);
     financialForms.value[type] = {
       ...financialForms.value[type],
       doc_number: getNextDocNumber(type),
+      issue_date: todayIso,
+      due_date: addDaysToDateStr(todayIso, 30),
       partner_name: '',
       contact_name: '',
       contact_role: '',
       partner_address: '',
       partner_siret: '',
       partner_contact_info: '',
+      quantity: 1,
       amount: 0,
       amount_words: '',
-      material_details: '',
+      items: [{ description: '', unit_price: 0, quantity: 1 }],
       custom_counterpart: ''
     };
 
@@ -364,17 +465,35 @@ const validateAndSignFinancialDoc = async (doc) => {
   }
 };
 
-const loadSignatureDataUrl = () => {
+const loadSignatureDataUrl = async () => {
+  try {
+    const res = await fetch('/signature-presidence.png', { cache: 'no-store' });
+    if (res.ok) {
+      const blob = await res.blob();
+      return await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(blob);
+      });
+    }
+  } catch (e) {
+    console.warn('Chargement fetch signature échoué, repli Image():', e);
+  }
+
   return new Promise((resolve) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
     img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = img.width;
-      canvas.height = img.height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0);
-      resolve(canvas.toDataURL('image/png'));
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth || img.width;
+        canvas.height = img.naturalHeight || img.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        resolve(canvas.toDataURL('image/png'));
+      } catch {
+        resolve(null);
+      }
     };
     img.onerror = () => resolve(null);
     img.src = '/signature-presidence.png';
@@ -388,102 +507,250 @@ const downloadSignedPdf = async (doc) => {
   }
 
   const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-  const dateFr = new Date(`${doc.issue_date}T00:00:00`).toLocaleDateString('fr-FR');
-  const amountFmt = `${Number(doc.amount || 0).toFixed(2).replace('.', ',')} €`;
+  const dateFr = formatDateFr(doc.issue_date);
+  const dueDateFr = formatDateFr(doc.due_date || addDaysToDateStr(doc.issue_date, 30));
+  const qty = Number(doc.quantity) || 1;
+  const totalAmountNum = Number(doc.amount || 0);
+  const unitPriceNum = doc.unit_price !== undefined && doc.unit_price !== null
+    ? Number(doc.unit_price)
+    : (qty > 0 ? totalAmountNum / qty : totalAmountNum);
+
+  const unitFmt = `${unitPriceNum.toFixed(2).replace('.', ',')} €`;
+  const totalFmt = `${totalAmountNum.toFixed(2).replace('.', ',')} €`;
   const sigDataUrl = await loadSignatureDataUrl();
 
+  // ---- EN-TÊTE GAUCHE : ASSOCIATION PAS D'OUBLI ----
   pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(13);
-  pdf.setTextColor(7, 41, 27);
-  pdf.text(ASSO_LEGAL_INFO.name, 15, 18);
+  pdf.setFontSize(12);
+  pdf.setTextColor(34, 139, 34);
+  pdf.text(ASSO_LEGAL_INFO.name, 15, 16);
 
   pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(8.5);
+  pdf.setTextColor(35, 35, 35);
+  pdf.text(ASSO_LEGAL_INFO.legalStatus, 15, 20.5);
+
+  pdf.setFont('helvetica', 'italic');
+  pdf.text(ASSO_LEGAL_INFO.street, 15, 25);
+  pdf.text(ASSO_LEGAL_INFO.city, 15, 29);
+
+  pdf.setFont('helvetica', 'normal');
+  pdf.text(`SIRET : ${ASSO_LEGAL_INFO.siret}`, 15, 34.5);
+  pdf.text(`SIREN : ${ASSO_LEGAL_INFO.siren}`, 15, 39);
+  pdf.text(`RNA : ${ASSO_LEGAL_INFO.rna}`, 15, 43.5);
+  pdf.text(`Code APE : ${ASSO_LEGAL_INFO.ape}`, 15, 48);
+  pdf.text(`Contact : ${ASSO_LEGAL_INFO.email}`, 15, 52.5);
+
+  // ---- BLOC DROIT : CLIENT SPONSOR / DESTINATAIRE ----
+  pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(9);
-  pdf.setTextColor(60, 60, 60);
-  pdf.text('Association régie par la loi du 1er juillet 1901', 15, 23);
-  pdf.text(`Siège social : ${ASSO_LEGAL_INFO.address}`, 15, 28);
-  pdf.text(`N° RNA : ${ASSO_LEGAL_INFO.rna}  |  N° SIREN : ${ASSO_LEGAL_INFO.siren}  |  N° SIRET : ${ASSO_LEGAL_INFO.siret}  |  Code APE : ${ASSO_LEGAL_INFO.ape}`, 15, 33);
-  pdf.text(`E-mail : ${ASSO_LEGAL_INFO.email}  |  Site web : ${ASSO_LEGAL_INFO.website}`, 15, 38);
+  pdf.setTextColor(40, 40, 40);
+  pdf.text(doc.doc_type === 'attestation_don' ? 'DONATEUR :' : 'CLIENT SPONSOR :', 195, 54, { align: 'right' });
 
-  pdf.setDrawColor(31, 122, 76);
-  pdf.setLineWidth(0.6);
-  pdf.line(15, 42, 195, 42);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(11.5);
+  pdf.setTextColor(34, 139, 34);
+  pdf.text(String(doc.partner_name || '').toUpperCase(), 195, 59.5, { align: 'right' });
 
-  let y = 52;
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(8.5);
+  pdf.setTextColor(50, 50, 50);
+  let rightY = 64;
+  if (doc.contact_name) {
+    pdf.text(`À l'attention de : ${doc.contact_name}${doc.contact_role ? ` (${doc.contact_role})` : ''}`, 195, rightY, { align: 'right' });
+    rightY += 4.2;
+  }
+  if (doc.partner_address) {
+    const addrLines = pdf.splitTextToSize(`Adresse : ${doc.partner_address}`, 80);
+    pdf.text(addrLines, 195, rightY, { align: 'right' });
+    rightY += addrLines.length * 4;
+  }
+  if (doc.partner_siret) {
+    pdf.text(`SIRET : ${doc.partner_siret}`, 195, rightY, { align: 'right' });
+    rightY += 4;
+  }
 
-  if (doc.doc_type === 'facture_sponsoring') {
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(18);
-    pdf.setTextColor(31, 122, 76);
-    pdf.text('FACTURE', 15, y);
+  let y = Math.max(76, rightY + 3);
 
-    pdf.setFontSize(11);
-    pdf.setTextColor(20, 20, 20);
-    pdf.text(`FACTURE N° ${doc.doc_number}`, 15, y + 7);
+  if (doc.doc_type === 'facture_sponsoring' || doc.doc_type === 'facture_materiel') {
+    // ---- CADRE TITRE "FACTURE" ----
+    pdf.setDrawColor(90, 90, 90);
+    pdf.setLineWidth(0.4);
+    pdf.rect(15, y, 180, 12);
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(9.5);
-    pdf.text(`Date d'émission : ${dateFr}`, 15, y + 13);
-    pdf.text(`Date de l'événement : ${ASSO_LEGAL_INFO.eventLabel}`, 15, y + 18);
-
-    pdf.setFillColor(248, 250, 252);
-    pdf.rect(110, y - 4, 85, 32, 'F');
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('Destinataire :', 114, y + 2);
-    pdf.setFont('helvetica', 'normal');
-    pdf.text(`Facturé à : ${doc.partner_name}`, 114, y + 8);
-    if (doc.contact_name) pdf.text(`À l'attention de : ${doc.contact_name}${doc.contact_role ? ` (${doc.contact_role})` : ''}`, 114, y + 13);
-    if (doc.partner_address) pdf.text(`Adresse : ${doc.partner_address}`, 114, y + 18, { maxWidth: 78 });
-    if (doc.partner_siret) pdf.text(`N° SIRET / TVA : ${doc.partner_siret}`, 114, y + 25);
-
-    y += 38;
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(11);
-    pdf.text('Détail des prestations', 15, y);
-    y += 5;
-
-    pdf.setFillColor(31, 122, 76);
-    pdf.rect(15, y, 180, 8, 'F');
-    pdf.setTextColor(255, 255, 255);
-    pdf.setFontSize(9);
-    pdf.text('Désignation de la prestation', 18, y + 5.5);
-    pdf.text('Qté', 132, y + 5.5);
-    pdf.text('Prix unit. net', 148, y + 5.5);
-    pdf.text('Total net', 176, y + 5.5);
-
-    y += 13;
-    pdf.setTextColor(20, 20, 20);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('Prestation de partenariat publicitaire (Sponsoring)', 18, y);
-    pdf.setFont('helvetica', 'normal');
-    const counterpartsBlock = getResolvedCounterpartsText(doc);
-    const descLines = pdf.splitTextToSize(
-      `Événement sportif et solidaire « Pas d'Oubli » (Athée-sur-Cher, dimanche 23 mai 2027) organisé au profit de France Alzheimer 37.\n${counterpartsBlock ? `Contreparties incluses :\n${counterpartsBlock}` : ''}`,
-      108
+    pdf.setFontSize(20);
+    pdf.setTextColor(25, 25, 25);
+    pdf.text(
+      doc.doc_type === 'facture_materiel' ? 'FACTURE DE DOTATION' : 'FACTURE',
+      105,
+      y + 8.5,
+      { align: 'center' }
     );
-    pdf.text(descLines, 18, y + 5);
-    pdf.text('1', 134, y + 4);
-    pdf.text(amountFmt, 148, y + 4);
-    pdf.text(amountFmt, 174, y + 4);
 
-    y += Math.max(28, descLines.length * 4.2 + 12);
-    pdf.setFillColor(240, 253, 244);
-    pdf.rect(15, y, 180, 9, 'F');
+    y += 14.5;
+
+    // ---- BANDEAU VERT CLAIR MÉTADONNÉES ----
+    pdf.setFillColor(220, 237, 200);
+    pdf.rect(15, y, 180, 14.5, 'F');
     pdf.setFont('helvetica', 'bold');
-    pdf.text('TOTAL NET À PAYER', 18, y + 6);
-    pdf.text(amountFmt, 174, y + 6);
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(25, 25, 25);
+    pdf.text(`n° ${doc.doc_number}`, 17, y + 4.3);
+    pdf.setFont('helvetica', 'normal');
+    pdf.text(`Date d'émission : ${dateFr}`, 17, y + 8.8);
+    pdf.text(
+      `Date et lieu de la prestation / de l'événement : ${doc.event_date_location || '23/05/2027 — Athée-sur-Cher'}`,
+      17,
+      y + 13.2
+    );
+
+    y += 17.5;
+
+    // ---- TABLEAU PRESTATION (3 COLONNES : DÉNOMINATION | PRIX | QUANTITÉ) ----
+    const col1W = 100;
+    const col2W = 42;
+    const col3W = 38;
+
+    pdf.setFillColor(46, 125, 17);
+    pdf.rect(15, y, 180, 10, 'F');
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(255, 255, 255);
+    pdf.text('Dénomination de la prestation', 17, y + 4.2);
+    pdf.text('ou du produit fourni', 17, y + 8.2);
+    pdf.text('Prix', 15 + col1W + 3, y + 5.5);
+    pdf.text('Quantité', 15 + col1W + col2W + 3, y + 5.5);
+
+    y += 10;
+
+    const counterpartsBlock = getResolvedCounterpartsText(doc);
+
+    const tableRows =
+      doc.doc_type === 'facture_materiel' && Array.isArray(doc.items) && doc.items.length > 0
+        ? [
+            ...doc.items.map(it => ({
+              label: it.description,
+              priceText: `${Number(it.unit_price || 0).toFixed(2).replace('.', ',')} €`,
+              qtyText: String(Number(it.quantity || 1))
+            })),
+            ...(counterpartsBlock
+              ? [{ label: `Contreparties accordées :\n${counterpartsBlock}`, priceText: 'Inclus', qtyText: '1' }]
+              : [])
+          ]
+        : [
+            {
+              label:
+                doc.doc_type === 'facture_materiel'
+                  ? `Dotation matériel / échange marchandise :\n${doc.material_details || 'Matériel fourni'}\n\nContreparties :\n${counterpartsBlock || 'Visibilité partenaire'}`
+                  : `Prestation publicitaire (visibilité, logo sur maillot, stand, message promotionnel)\n\n${counterpartsBlock}`,
+              priceText: unitFmt,
+              qtyText: String(qty)
+            }
+          ];
+
+    tableRows.forEach((row) => {
+      const cellLines = pdf.splitTextToSize(row.label, col1W - 5);
+      const rowHeight = Math.max(11, cellLines.length * 3.5 + 5);
+
+      pdf.setFillColor(85, 172, 28);
+      pdf.rect(15, y, col1W, rowHeight, 'F');
+
+      pdf.setDrawColor(190, 195, 190);
+      pdf.setLineWidth(0.25);
+      pdf.rect(15, y, col1W, rowHeight);
+      pdf.rect(15 + col1W, y, col2W, rowHeight);
+      pdf.rect(15 + col1W + col2W, y, col3W, rowHeight);
+
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(8);
+      pdf.setTextColor(255, 255, 255);
+      pdf.text(cellLines, 17, y + 4.5);
+
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(9);
+      pdf.setTextColor(30, 30, 30);
+      pdf.text(row.priceText, 15 + col1W + 3, y + 5);
+      pdf.text(row.qtyText, 15 + col1W + col2W + 3, y + 5);
+
+      y += rowHeight;
+    });
+
+    y += 6;
+
+    // ---- TOTAUX & MENTION TVA ART. 293 B CGI ----
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(9);
+    pdf.setTextColor(25, 25, 25);
+    pdf.text(`Total HT : ${totalFmt}`, 15, y);
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.text('TVA : ', 15, y + 4.8);
+    pdf.setFont('helvetica', 'italic');
+    pdf.text("non applicable car l'Association est soumise à l'application de l'article 293 B du CGI.", 25, y + 4.8);
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.text(
+      doc.doc_type === 'facture_materiel'
+        ? `Total TTC à payer : 0,00 € (Réglé par compensation en nature de ${totalFmt})`
+        : `Total TTC à payer : ${totalFmt}`,
+      15,
+      y + 9.6
+    );
 
     y += 16;
-    pdf.setFontSize(9.5);
-    pdf.text('Mentions légales et fiscales', 15, y);
+
+    // ---- CONDITIONS DE PAIEMENT ----
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8.8);
+    pdf.setTextColor(25, 25, 25);
+    pdf.text('Conditions de paiement :', 15, y);
+
+    pdf.setFontSize(8.2);
+    let condY = y + 4.8;
+    const maxRightX = 195;
+
+    // Puce 1 : Date limite
+    pdf.text('•', 20, condY);
+    pdf.setFont('helvetica', 'bold');
+    pdf.text('Date limite de paiement : ', 24, condY);
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8.5);
-    const legal1 = pdf.splitTextToSize(
-      "- TVA non applicable : Association régie par la loi du 1er juillet 1901, non assujettie à la TVA en vertu de l'article 293 B du CGI.\n- Régime fiscal : Prestation de parrainage avec contreparties publicitaires individualisées, déductible au titre de l'article 39-1-7° du CGI.\n- Règlement : À réception par virement bancaire ou chèque à l'ordre de l'« Association Pas d'Oubli ».",
-      180
-    );
-    pdf.text(legal1, 15, y + 5);
-    y += 26;
-  } else if (doc.doc_type === 'attestation_don') {
+    pdf.text(`${dueDateFr} (à 30 jours)`, 60, condY);
+
+    condY += 4.5;
+
+    // Puce 2 : Mode de règlement + IBAN
+    pdf.text('•', 20, condY);
+    pdf.setFont('helvetica', 'bold');
+    pdf.text('Mode de règlement : ', 24, condY);
+    pdf.setFont('helvetica', 'normal');
+    const ibanText = `Virement bancaire (IBAN : ${ASSO_LEGAL_INFO.iban} — BIC : ${ASSO_LEGAL_INFO.bic})`;
+    const ibanLines = pdf.splitTextToSize(ibanText, maxRightX - 55);
+    pdf.text(ibanLines[0], 55, condY);
+    if (ibanLines.length > 1) {
+      pdf.text(ibanLines.slice(1), 24, condY + 4);
+    }
+
+    condY += ibanLines.length * 4.2 + 0.5;
+
+    // Puce 3 : Pénalités de retard & indemnité 40 €
+    pdf.text('•', 20, condY);
+    pdf.setFont('helvetica', 'bold');
+    pdf.text('Pénalités de retard : ', 24, condY);
+    pdf.setFont('helvetica', 'normal');
+
+    const penaltyText = "En cas de retard de paiement, application d'une pénalité calculée au taux d'intérêt légal majoré (ou taux prévu), ainsi qu'une indemnité forfaitaire de 40 € pour frais de recouvrement.";
+    const wrappedPenalty = pdf.splitTextToSize(penaltyText, maxRightX - 54);
+    pdf.text(wrappedPenalty[0], 54, condY);
+    condY += 4.2;
+
+    if (wrappedPenalty.length > 1) {
+      pdf.text(wrappedPenalty.slice(1), 24, condY);
+      condY += (wrappedPenalty.length - 1) * 4.2;
+    }
+
+    y = condY + 3;
+  } else {
+    // ---- ATTESTATION DE DON ----
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(15);
     pdf.setTextColor(31, 122, 76);
@@ -507,7 +774,7 @@ const downloadSignedPdf = async (doc) => {
     pdf.text('2. Détail et objet du versement', 15, y);
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(9);
-    pdf.text(`Montant versé : ${amountFmt}${doc.amount_words ? ` (${doc.amount_words})` : ''}`, 15, y + 6);
+    pdf.text(`Montant versé : ${totalFmt}${doc.amount_words ? ` (${doc.amount_words})` : ''}`, 15, y + 6);
     pdf.text(`Date du versement : ${dateFr}  |  Mode de règlement : ${doc.payment_mode || 'Virement bancaire'}`, 15, y + 11);
     pdf.text("Événement soutenu : « Pas d'Oubli » du 23 mai 2027 à Athée-sur-Cher (au profit de France Alzheimer 37)", 15, y + 16);
 
@@ -523,71 +790,30 @@ const downloadSignedPdf = async (doc) => {
     );
     pdf.text(legalDon, 15, y + 5);
     y += 28;
-  } else {
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(14);
-    pdf.setTextColor(31, 122, 76);
-    pdf.text('FACTURE DE PARTENARIAT MATÉRIEL / DOTATION', 15, y);
-    pdf.setFontSize(10);
-    pdf.setTextColor(30, 30, 30);
-    pdf.text(`Numéro : ${doc.doc_number}  |  Date d'émission : ${dateFr}`, 15, y + 6);
+  }
 
-    y += 14;
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('Partenaire :', 15, y);
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(9);
-    pdf.text(`Entreprise : ${doc.partner_name}${doc.contact_name ? ` — À l'attention de ${doc.contact_name}` : ''}`, 15, y + 6);
-    if (doc.partner_address) pdf.text(`Adresse : ${doc.partner_address}`, 15, y + 11);
-    if (doc.partner_siret) pdf.text(`N° SIRET : ${doc.partner_siret}`, 15, y + 16);
+  // ---- BLOC SIGNATURE PRÉSIDENCE (RESTE SUR LA PAGE 1) ----
+  let sigY = Math.min(y + 3, 258);
 
-    y += 24;
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(10);
-    pdf.text("Décompte de l'échange marchandise", 15, y);
-    y += 6;
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(9);
-    const counterpartsMat = getResolvedCounterpartsText(doc);
-    pdf.text(`• Prestation de visibilité et communication (Sponsoring 23 mai 2027) : + ${amountFmt}`, 15, y);
-    const matLines = pdf.splitTextToSize(
-      `• Compensation par fourniture en nature (Dotation matériel : ${doc.material_details || 'Matériel fourni'}) : - ${amountFmt}${counterpartsMat ? `\nContreparties :\n${counterpartsMat}` : ''}`,
-      180
-    );
-    pdf.text(matLines, 15, y + 6);
-
-    y += Math.max(20, matLines.length * 4.2 + 10);
-    pdf.setFillColor(240, 253, 244);
-    pdf.rect(15, y, 180, 9, 'F');
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('SOLDE FINANCIER À RÉGLER PAR LE PARTENAIRE : 0,00 €', 18, y + 6);
-
-    y += 15;
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8.5);
-    const legalMat = pdf.splitTextToSize(
-      "TVA non applicable, art. 293 B du CGI. Facture réglée intégralement par compensation en nature (échange marchandise) valant justificatif comptable de sortie de stock / mise à disposition de matériel.",
-      180
-    );
-    pdf.text(legalMat, 15, y);
-    y += 16;
+  if (sigY > 265) {
+    pdf.addPage();
+    sigY = 20;
   }
 
   pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(9.5);
+  pdf.setFontSize(8.8);
   pdf.setTextColor(20, 20, 20);
-  pdf.text(`Fait à Athée-sur-Cher, le ${dateFr}`, 120, y + 6);
-  pdf.text("Pour l'Association Pas d'Oubli,", 120, y + 11);
+  pdf.text(`Fait à Athée-sur-Cher, le ${dateFr}`, 115, sigY);
+  pdf.text("Pour l'Association Pas d'Oubli,", 115, sigY + 4.5);
   pdf.setFont('helvetica', 'normal');
-  pdf.text(doc.validated_by || 'Thomas Rodrigues — Président', 120, y + 16);
+  pdf.text(doc.validated_by || 'Thomas Rodrigues — Président', 115, sigY + 9);
 
   if (sigDataUrl) {
-    pdf.addImage(sigDataUrl, 'PNG', 122, y + 18, 48, 22);
+    pdf.addImage(sigDataUrl, 'PNG', 117, sigY + 10.5, 44, 18);
   }
 
-  const cleanFileName = `${doc.doc_number.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
-  pdf.save(cleanFileName);
-  triggerToast(`PDF ${cleanFileName} téléchargé !`);
+  const safePartner = String(doc.partner_name || 'Partenaire').replace(/[^a-zA-Z0-9_-]/g, '_');
+  pdf.save(`${doc.doc_number}_${safePartner}.pdf`);
 };
 
 const deleteFinancialDoc = async (id) => {
@@ -601,7 +827,6 @@ const deleteFinancialDoc = async (id) => {
     triggerToast('Document supprimé.');
   }
 };
-
 
 // ================= KANBAN UNIFIÉ (POST-IT, DATE, ÉTAPES & COMMENTAIRES) ================= //
 const tasks = ref([]);
@@ -1299,11 +1524,11 @@ const loadPermittedData = async () => {
   subscribeToNotifications();
   subscribeToMaterialDiscussions();
   if (canAccessTab('documents') || isDirection.value) {
-  fetchEventDocuments();
-}
-if (canAccessTab('factures_docs') === true){
-  fetchFinancialDocuments()
-}
+    fetchEventDocuments();
+  }
+  if (canAccessTab('factures_docs') === true) {
+    fetchFinancialDocuments();
+  }
   if (isDirection.value) {
     fetchProgramAndSettings();
     fetchVillageItems();
@@ -1356,6 +1581,7 @@ const loadPoleData = async () => {
   const { data: commentsData } = await supabase.from('pole_task_comments').select('*').order('created_at', { ascending: true });
   if (commentsData) comments.value = commentsData;
 };
+
 // ================= GESTION DES DOCUMENTS OFFICIELS (RÈGLEMENT, DROIT IMAGE...) ================= //
 const eventDocuments = ref([]);
 const uploadingDocFile = ref(false);
@@ -1467,6 +1693,7 @@ const deleteEventDocument = async (doc) => {
     triggerToast('Document supprimé.');
   }
 };
+
 // ================= GESTION MATÉRIEL, ARBITRAGE & DÉLÉGATION ================= //
 const fetchMaterialRequests = async () => {
   const { data } = await supabase
@@ -1756,7 +1983,6 @@ const saveDecision = async () => {
       const statusLabel = decisionStatusList.find(s => s.id === decisionForm.value.status)?.label || decisionForm.value.status;
       const formattedMsg = `[Avis ${statusLabel}] ${commentText}`;
 
-      // 1. Ajoute le commentaire initial au fil de discussion de ce besoin matériel
       const { data: insertedMsg } = await supabase
         .from('material_request_discussions')
         .insert([{
@@ -1772,7 +1998,6 @@ const saveDecision = async () => {
         materialDiscussions.value.push(insertedMsg[0]);
       }
 
-      // 2. Envoie une notification à la Direction + au pôle demandeur
       const targetPoles = [...new Set(['direction', decisionTargetItem.value.pole].filter(Boolean))];
       const notifRows = targetPoles.map(p => ({
         target_pole: p,
@@ -2248,6 +2473,7 @@ const moveProgramItem = async (index, direction) => {
   }
   triggerToast('Ordre du programme mis à jour !');
 };
+
 // ================= TABLEAU PRÉVISIONNEL TRÉSORERIE (MODIFIABLE PAR CELLULE) ================= //
 const defaultBudgetRows = [
   {
@@ -2438,6 +2664,7 @@ const budgetTotals = computed(() => {
     netActual: revActual - expActual
   };
 });
+
 const exportPrevisionnelExcel = () => {
   let csv = '\uFEFF';
   csv += 'Poste de Recette;Montant prévu (€);Montant réel (€);Poste de Dépense;Dépense prévue (€);Dépense réelle (€)\n';
@@ -2464,6 +2691,7 @@ const exportPrevisionnelExcel = () => {
   document.body.removeChild(link);
   triggerToast('Budget prévisionnel exporté !');
 };
+
 // ================= GESTION DES PHOTOS (PÔLE ANIMATION) & AFFICHAGE SITE ================= //
 const eventPhotos = ref([]);
 const showPhotoSection = ref(false);
@@ -2879,6 +3107,7 @@ onMounted(async () => {
     authLoading.value = false;
   }
 });
+
 // ================= NOTIFICATIONS (DIRECTION + PÔLE DEMANDEUR) ================= //
 const notifications = ref([]);
 const showNotificationsPanel = ref(false);
@@ -2983,9 +3212,6 @@ const newDiscussionMessage = ref('');
 const sendingDiscussionMessage = ref(false);
 let materialDiscussionsChannel = null;
 
-// Qui peut voir et répondre dans chaque fil :
-// - Fil 'logistique' : Demandeur + Logistique + Direction
-// - Fil 'tresorerie' : Demandeur + Trésorerie + Direction
 const canAccessDiscussionChannel = (item, channel) => {
   if (!item || !currentRole.value) return false;
   if (isDirection.value) return true;
@@ -3071,7 +3297,6 @@ const sendDiscussionMessage = async () => {
       materialDiscussions.value.push(data[0]);
     }
 
-    // Notifie automatiquement les autres acteurs concernés (Direction + Demandeur + Logistique/Trésorerie)
     const recipients = [...new Set([
       'direction',
       discussionTargetItem.value.pole,
@@ -3097,6 +3322,7 @@ const sendDiscussionMessage = async () => {
     sendingDiscussionMessage.value = false;
   }
 };
+
 const counterpartOptions = [
   {
     id: 'pack_supporter',
@@ -3159,8 +3385,8 @@ const onSelectCounterpartPack = (type) => {
     }
   }
 };
-
 </script>
+
 <template>
   <div v-if="authLoading" class="min-h-screen flex items-center justify-center bg-slate-100">
     <i class="fa-solid fa-circle-notch fa-spin text-3xl text-emerald-600"></i>
@@ -3285,15 +3511,15 @@ const onSelectCounterpartPack = (type) => {
           </button>
 
           <button
-  v-if="canAccessTab('materiel')"
-  type="button"
-  @click="selectAdminTab('materiel')"
-  :class="currentTab === 'materiel' ? 'text-emerald-700 border-b-2 border-emerald-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 border-b-2 border-transparent font-medium'"
-  class="pb-3.5 text-sm transition-all cursor-pointer flex items-center gap-2 select-none"
->
-  <i class="fa-solid fa-boxes-stacked text-xs"></i>
-  <span>Besoins Matériel ({{ filteredMaterialRequests.length }})</span>
-</button>
+            v-if="canAccessTab('materiel')"
+            type="button"
+            @click="selectAdminTab('materiel')"
+            :class="currentTab === 'materiel' ? 'text-emerald-700 border-b-2 border-emerald-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 border-b-2 border-transparent font-medium'"
+            class="pb-3.5 text-sm transition-all cursor-pointer flex items-center gap-2 select-none"
+          >
+            <i class="fa-solid fa-boxes-stacked text-xs"></i>
+            <span>Besoins Matériel ({{ filteredMaterialRequests.length }})</span>
+          </button>
 
           <button
             v-if="canAccessTab('budget_tresorerie')"
@@ -3365,15 +3591,17 @@ const onSelectCounterpartPack = (type) => {
             <i class="fa-solid fa-hand-holding-dollar text-xs"></i>
             <span>Actualiser Cagnotte</span>
           </button>
+
           <button
-  v-if="canAccessTab('factures_docs')"
-  @click="selectAdminTab('factures_docs')"
-  :class="currentTab === 'factures_docs' ? 'text-emerald-700 border-b-2 border-emerald-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 border-b-2 border-transparent font-medium'"
-  class="pb-3.5 text-sm transition-all cursor-pointer flex items-center gap-2 select-none"
->
-  <i class="fa-solid fa-file-signature text-xs"></i>
-  <span>Factures & Attestations ({{ financialDocuments.length }})</span>
-</button>
+            v-if="canAccessTab('factures_docs')"
+            @click="selectAdminTab('factures_docs')"
+            :class="currentTab === 'factures_docs' ? 'text-emerald-700 border-b-2 border-emerald-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 border-b-2 border-transparent font-medium'"
+            class="pb-3.5 text-sm transition-all cursor-pointer flex items-center gap-2 select-none"
+          >
+            <i class="fa-solid fa-file-signature text-xs"></i>
+            <span>Factures & Attestations ({{ financialDocuments.length }})</span>
+          </button>
+
           <button
             v-if="canAccessTab('photos')"
             @click="currentTab = 'photos'"
@@ -3394,15 +3622,16 @@ const onSelectCounterpartPack = (type) => {
             <i class="fa-solid fa-sliders text-xs text-amber-500"></i>
             <span>Gestion Site</span>
           </button>
+
           <button
-  v-if="canAccessTab('documents')"
-  @click="currentTab = 'documents'"
-  :class="currentTab === 'documents' ? 'text-emerald-700 border-b-2 border-emerald-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 border-b-2 border-transparent font-medium'"
-  class="pb-3.5 text-sm transition-all cursor-pointer flex items-center gap-2 select-none"
->
-  <i class="fa-solid fa-file-lines text-xs"></i>
-  <span>Documents ({{ eventDocuments.length }})</span>
-</button>
+            v-if="canAccessTab('documents')"
+            @click="currentTab = 'documents'"
+            :class="currentTab === 'documents' ? 'text-emerald-700 border-b-2 border-emerald-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 border-b-2 border-transparent font-medium'"
+            class="pb-3.5 text-sm transition-all cursor-pointer flex items-center gap-2 select-none"
+          >
+            <i class="fa-solid fa-file-lines text-xs"></i>
+            <span>Documents ({{ eventDocuments.length }})</span>
+          </button>
         </div>
       </nav>
 
@@ -3535,6 +3764,7 @@ const onSelectCounterpartPack = (type) => {
                 <i class="fa-solid fa-hand-holding-dollar w-4 text-center"></i>
                 <span>Actualiser Cagnotte</span>
               </button>
+
               <button
                 v-if="canAccessTab('factures_docs')"
                 @click="selectAdminTab('factures_docs')"
@@ -3549,6 +3779,7 @@ const onSelectCounterpartPack = (type) => {
                   {{ financialDocuments.length }}
                 </span>
               </button>
+
               <button
                 v-if="canAccessTab('photos')"
                 @click="selectAdminTab('photos')"
@@ -3864,7 +4095,6 @@ const onSelectCounterpartPack = (type) => {
                         « {{ item.reponse_logistique }} »
                       </p>
 
-                      <!-- Bouton Discussion Logistique (Demandeur + Direction + Logistique) -->
                       <button
                         v-if="canAccessDiscussionChannel(item, 'logistique')"
                         type="button"
@@ -3900,7 +4130,6 @@ const onSelectCounterpartPack = (type) => {
                         « {{ item.reponse_tresorerie }} »
                       </p>
 
-                      <!-- Bouton Discussion Trésorerie (Demandeur + Direction + Trésorerie) -->
                       <button
                         v-if="canAccessDiscussionChannel(item, 'tresorerie')"
                         type="button"
@@ -3914,6 +4143,7 @@ const onSelectCounterpartPack = (type) => {
                       <span v-else-if="!item.reponse_tresorerie" class="text-[11px] text-slate-400 italic block">En attente</span>
                     </div>
                   </td>
+
                   <!-- STATUT SPONSOR -->
                   <td class="p-4 align-top">
                     <div v-if="item.demande_sponsor">
@@ -3985,8 +4215,9 @@ const onSelectCounterpartPack = (type) => {
           </div>
         </div>
       </div>
-<!-- ================= VUE BUDGET & TRÉSORERIE (TABLEAU PRÉVISIONNEL MODIFIABLE) ================= -->
-<div v-if="currentTab === 'budget_tresorerie' && canAccessTab('budget_tresorerie')" class="space-y-6">
+
+      <!-- ================= VUE BUDGET & TRÉSORERIE (TABLEAU PRÉVISIONNEL MODIFIABLE) ================= -->
+      <div v-if="currentTab === 'budget_tresorerie' && canAccessTab('budget_tresorerie')" class="space-y-6">
         <div class="flex items-center justify-between flex-wrap gap-4">
           <div>
             <h2 class="text-xl font-black text-slate-900 flex items-center gap-2">
@@ -4035,7 +4266,6 @@ const onSelectCounterpartPack = (type) => {
 
               <tbody class="divide-y divide-slate-200">
                 <tr v-for="row in budgetRows" :key="row.id" class="hover:bg-slate-50/80 transition">
-                  <!-- RECETTES À GAUCHE -->
                   <td class="p-1.5 border-r border-slate-200">
                     <input
                       v-model="row.revenue_label"
@@ -4064,7 +4294,6 @@ const onSelectCounterpartPack = (type) => {
                     />
                   </td>
 
-                  <!-- DÉPENSES PRÉVUES & RÉELLES À DROITE -->
                   <td class="p-1.5 border-r border-slate-200">
                     <input
                       v-model="row.expense_label"
@@ -4106,7 +4335,6 @@ const onSelectCounterpartPack = (type) => {
                 </tr>
               </tbody>
 
-              <!-- TOTAUX EN BAS -->
               <tfoot class="bg-slate-100 border-t-2 border-slate-300 font-black text-xs">
                 <tr>
                   <td class="p-3 border-r border-slate-200 uppercase text-slate-900">TOTAL RECETTES</td>
@@ -4895,7 +5123,6 @@ const onSelectCounterpartPack = (type) => {
             </button>
           </div>
 
-          <!-- PANNEAU DE CONTRÔLE DE L'ESPACE & DU VISUEL -->
           <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
             <div class="flex items-center justify-between">
               <span class="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
@@ -5042,2225 +5269,2022 @@ const onSelectCounterpartPack = (type) => {
             </div>
 
             <div v-if="sortedVillageItems.length === 0" class="text-center py-8 text-slate-400 text-xs italic">
-              Aucun stand enregistré en base (les éléments par défaut s'affichent sur le site).
+              Aucune activité personnalisée enregistrée (les 4 cartes par défaut s'affichent sur le site).
             </div>
           </div>
         </div>
 
-        <!-- Bloc 4 : Sponsors officiels affichés sur le site -->
-        <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5">
-          <div class="flex justify-between items-center flex-wrap gap-4">
+        <!-- Bloc 4 : Partenaires Officiels Affichés sur le Site -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
+          <div class="flex items-center justify-between mb-6 flex-wrap gap-3">
             <div>
               <h3 class="text-lg font-black text-slate-900 flex items-center gap-2">
-                <i class="fa-solid fa-award text-amber-500"></i>
-                <span>Sponsors officiels affichés sur le site ({{ sponsors.length }})</span>
+                <i class="fa-solid fa-star text-amber-500"></i>
+                <span>Partenaires Officiels Affichés sur le Site ({{ sponsors.length }})</span>
               </h3>
-              <p class="text-xs text-slate-500 mt-0.5">Ces logos et descriptions apparaissent directement sur la page d'accueil.</p>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Visibles directement sur la page d'accueil publique pour les visiteurs et coureurs.
+              </p>
             </div>
             <button 
               @click="openCreateSponsor" 
-              class="px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5"
+              class="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5"
             >
               <i class="fa-solid fa-plus"></i>
-              <span>Ajouter un sponsor</span>
+              <span>Ajouter au site public</span>
             </button>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <div 
-              v-for="s in sponsors" 
-              :key="s.id" 
-              class="bg-slate-50 rounded-2xl border border-slate-200 p-5 flex flex-col justify-between"
-            >
-              <div class="flex items-start gap-4 mb-4">
-                <div class="w-16 h-16 rounded-xl bg-white border border-slate-200 flex items-center justify-center p-2 flex-shrink-0">
-                  <img v-if="s.logo_url" :src="s.logo_url" :alt="s.nom" class="max-h-full max-w-full object-contain" />
-                  <i v-else class="fa-solid fa-handshake text-xl text-slate-300"></i>
+          <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div v-for="s in sponsors" :key="s.id" class="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3 overflow-hidden">
+                <img v-if="s.logo_url" :src="s.logo_url" class="w-10 h-10 object-contain rounded-lg bg-white p-1 border border-slate-200 flex-shrink-0" />
+                <div class="w-10 h-10 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-sm flex-shrink-0" v-else>
+                  {{ s.nom.substring(0, 2).toUpperCase() }}
                 </div>
-                <div class="overflow-hidden">
-                  <h4 class="font-bold text-slate-900 text-sm truncate">{{ s.nom }}</h4>
-                  <p class="text-xs text-slate-500 line-clamp-2 mt-0.5">{{ s.description || 'Aucune description' }}</p>
+                <div class="truncate">
+                  <h4 class="font-bold text-slate-900 text-xs truncate">{{ s.nom }}</h4>
+                  <a v-if="s.website_url" :href="s.website_url" target="_blank" class="text-[11px] text-emerald-700 hover:underline truncate block">{{ s.website_url }}</a>
                 </div>
               </div>
-
-              <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-200/70">
-                <button 
-                  @click="openEditSponsor(s)" 
-                  class="text-xs font-semibold text-slate-700 hover:text-emerald-700 bg-white border border-slate-200 hover:bg-emerald-50 px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1"
-                >
-                  <i class="fa-solid fa-pen text-[10px]"></i>
-                  <span>Modifier</span>
-                </button>
-                <button 
-                  @click="deleteSponsor(s.id)" 
-                  class="text-xs font-semibold text-rose-600 hover:bg-rose-50 px-3 py-1.5 rounded-lg transition border border-rose-200 bg-white cursor-pointer flex items-center gap-1"
-                >
-                  <i class="fa-solid fa-trash text-[10px]"></i>
-                  <span>Supprimer</span>
-                </button>
+              <div class="flex items-center gap-1 flex-shrink-0">
+                <button @click="openEditSponsor(s)" class="p-1.5 text-slate-400 hover:text-emerald-700 cursor-pointer"><i class="fa-solid fa-pen text-xs"></i></button>
+                <button @click="deleteSponsor(s.id)" class="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"><i class="fa-solid fa-trash text-xs"></i></button>
               </div>
             </div>
-          </div>
-
-          <div v-if="sponsors.length === 0" class="text-center py-8 text-slate-400 text-xs italic">
-            Aucun sponsor officiel enregistré sur le site pour l'instant.
-          </div>
-        </div>
-
-      </div>
-
-      <!-- ================= VUE MESSAGES ================= -->
-      <div v-if="currentTab === 'messages' && canAccessTab('messages')" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 max-h-[620px] overflow-y-auto shadow-xs">
-          <div 
-            v-for="msg in messages" 
-            :key="msg.id"
-            @click="selectMsg(msg)"
-            :class="[
-              selectedMessage?.id === msg.id ? 'bg-emerald-50/70 border-l-4 border-emerald-600' : 'hover:bg-slate-50',
-              !msg.read ? 'font-bold bg-white' : 'text-slate-600'
-            ]"
-            class="p-4 cursor-pointer transition flex items-start justify-between gap-3"
-          >
-            <div class="overflow-hidden space-y-1">
-              <div class="flex items-center gap-2">
-                <span v-if="!msg.read" class="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0"></span>
-                <span class="text-sm truncate text-slate-900 font-bold">{{ msg.nom }}</span>
-              </div>
-              <div class="text-xs text-emerald-700 font-medium truncate">{{ msg.email }}</div>
-              <div class="text-xs text-slate-500 truncate">{{ msg.message }}</div>
-            </div>
-            <span class="text-[10px] text-slate-400 flex-shrink-0">
-              {{ new Date(msg.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) }}
-            </span>
-          </div>
-          <div v-if="messages.length === 0" class="p-8 text-center text-slate-400 text-xs">
-            Aucun message reçu.
-          </div>
-        </div>
-
-        <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-6 shadow-xs min-h-[380px]">
-          <template v-if="selectedMessage">
-            <div class="flex flex-col sm:flex-row sm:items-start justify-between border-b border-slate-100 pb-4 mb-4 gap-4">
-              <div>
-                <span class="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded">
-                  {{ selectedMessage.sujet || 'Message' }}
-                </span>
-                <h3 class="text-xl font-black text-slate-900 mt-2">{{ selectedMessage.nom }}</h3>
-                <p class="text-sm text-slate-600 mt-1">
-                  <a :href="`mailto:${selectedMessage.email}`" class="text-emerald-700 hover:underline font-semibold">
-                    {{ selectedMessage.email }}
-                  </a>
-                </p>
-              </div>
-              <div class="flex gap-2">
-                <button 
-                  @click="openFaqModalFromMessage(selectedMessage)"
-                  class="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5"
-                >
-                  <i class="fa-solid fa-circle-question"></i>
-                  <span>FAQ</span>
-                </button>
-                <button 
-                  @click="deleteMsg(selectedMessage.id)"
-                  class="text-xs font-semibold text-rose-600 hover:bg-rose-50 px-3 py-2 rounded-xl transition border border-rose-200 cursor-pointer"
-                >
-                  <i class="fa-solid fa-trash"></i>
-                </button>
-              </div>
-            </div>
-            <div class="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed bg-slate-50 p-5 rounded-2xl border border-slate-100">
-              {{ selectedMessage.message }}
-            </div>
-            <div class="mt-6 pt-4 border-t border-slate-100 flex justify-end">
-              <a 
-                :href="`mailto:${selectedMessage.email}?subject=Re: Course Pas d'oubli`"
-                class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition flex items-center gap-2"
-              >
-                <i class="fa-solid fa-reply"></i>
-                <span>Répondre par e-mail</span>
-              </a>
-            </div>
-          </template>
-          <div v-else class="h-64 flex flex-col items-center justify-center text-slate-400 text-center">
-            <i class="fa-regular fa-envelope-open text-4xl mb-2 text-slate-300"></i>
-            <p class="text-xs">Sélectionnez un message dans la colonne de gauche.</p>
           </div>
         </div>
       </div>
 
-      <!-- ================= VUE BÉNÉVOLES ================= -->
-      <div v-if="currentTab === 'benevoles' && canAccessTab('benevoles')" class="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-xs overflow-hidden">
-        <div 
-          v-for="b in volunteers" 
-          :key="b.id" 
-          class="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50 transition"
-        >
-          <div class="space-y-2">
-            <div class="flex items-center gap-3 flex-wrap">
-              <span class="font-bold text-slate-900 text-base">{{ b.prenom }} {{ b.nom }}</span>
-              <span class="text-[10px] uppercase font-bold tracking-wider px-2.5 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-full">
-                {{ availabilityLabels[b.disponibilites] || b.disponibilites }}
-              </span>
-              <span class="text-xs text-slate-400">
-                {{ new Date(b.created_at).toLocaleDateString('fr-FR') }}
-              </span>
-            </div>
-
-            <div class="flex flex-wrap gap-1.5 pt-0.5">
-              <span 
-                v-for="pole in b.poles" 
-                :key="pole" 
-                class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-200"
-              >
-                <i class="fa-solid fa-check text-emerald-600 mr-1 text-[10px]"></i>
-                {{ poleLabels[pole] || pole }}
-              </span>
-            </div>
-
-            <div class="flex items-center gap-4 text-xs text-slate-600 pt-1 flex-wrap">
-              <a :href="`mailto:${b.email}`" class="text-emerald-700 hover:underline flex items-center gap-1.5 font-medium">
-                <i class="fa-regular fa-envelope"></i>{{ b.email }}
-              </a>
-              <a :href="`tel:${b.telephone}`" class="text-slate-700 hover:underline flex items-center gap-1.5 font-medium">
-                <i class="fa-solid fa-phone"></i>{{ b.telephone }}
-              </a>
-            </div>
-
-            <p v-if="b.remarques" class="text-xs text-slate-600 italic bg-slate-50 border border-slate-100 p-2.5 rounded-xl max-w-2xl mt-1">
-              « {{ b.remarques }} »
-            </p>
-          </div>
-
-          <div class="flex items-center gap-2 self-end lg:self-center">
-            <a 
-              :href="`mailto:${b.email}?subject=Association Pas d'oubli - Candidature bénévole`"
-              class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition flex items-center gap-1.5"
-            >
-              <i class="fa-solid fa-reply"></i>
-              <span>Contacter</span>
-            </a>
-            <button 
-              @click="deleteVolunteer(b.id)" 
-              class="p-2 text-slate-400 hover:text-rose-600 rounded-xl hover:bg-rose-50 transition cursor-pointer"
-            >
-              <i class="fa-solid fa-trash text-sm"></i>
-            </button>
-          </div>
-        </div>
-
-        <div v-if="volunteers.length === 0" class="p-12 text-center text-slate-400 text-xs">
-          Aucune candidature bénévole enregistrée.
-        </div>
-      </div>
-
-      <!-- ================= VUE CAGNOTTE ================= -->
-      <div v-if="currentTab === 'cagnotte' && canAccessTab('cagnotte')" class="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-xs max-w-xl">
-        <div class="mb-6">
-          <h3 class="text-lg font-black text-slate-900 flex items-center gap-2">
-            <i class="fa-solid fa-hand-holding-dollar text-emerald-600"></i>
-            Actualisation de la cagnotte en direct
-          </h3>
-          <p class="text-xs text-slate-500 mt-1">
-            Les changements modifient directement la jauge affichée aux visiteurs sur le site.
-          </p>
-        </div>
-
-        <div class="space-y-4">
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Montant récolté (€)</label>
-            <input 
-              v-model.number="fundraisingCurrent" 
-              type="number" 
-              min="0"
-              class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-mono font-bold text-slate-900 outline-none focus:border-emerald-600"
-            />
-          </div>
-
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Objectif fixé (€)</label>
-            <input 
-              v-model.number="fundraisingGoal" 
-              type="number" 
-              min="1"
-              class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-mono font-bold text-slate-900 outline-none focus:border-emerald-600"
-            />
-          </div>
-
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Nombre de participants inscrits</label>
-            <input 
-              v-model.number="fundraisingParticipants" 
-              type="number" 
-              min="0"
-              placeholder="Ex. 142"
-              class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-mono font-bold text-slate-900 outline-none focus:border-emerald-600"
-            />
-          </div>
-
-          <button 
-            @click="handleSaveFundraising" 
-            :disabled="updatingFundraising"
-            class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm transition cursor-pointer flex items-center justify-center gap-2"
-          >
-            <i v-if="updatingFundraising" class="fa-solid fa-circle-notch fa-spin"></i>
-            <span>Mettre à jour la cagnotte</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- ================= VUE DÉPÔT PHOTOS (PÔLE ANIMATION & DIRECTION) ================= -->
+      <!-- ================= VUE PHOTOS (PÔLE ANIMATION) ================= -->
       <div v-if="currentTab === 'photos' && canAccessTab('photos')" class="space-y-6">
         <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5">
           <div class="flex items-center justify-between flex-wrap gap-3">
             <div>
               <h2 class="text-xl font-black text-slate-900 flex items-center gap-2">
                 <i class="fa-solid fa-camera text-emerald-600"></i>
-                <span>Dépôt des Photos de l'Événement</span>
+                <span>Galerie Photos de l'Événement ({{ eventPhotos.length }})</span>
               </h2>
               <p class="text-xs text-slate-500 mt-0.5">
-                Renseignez les numéros de dossards visibles (séparés par une virgule ou un espace) pour permettre aux coureurs de se retrouver.
+                Déposez les photos et renseignez les numéros de dossards visibles pour permettre aux participants de se retrouver facilement.
               </p>
             </div>
 
             <span
-              :class="showPhotoSection ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-amber-50 text-amber-800 border-amber-200'"
-              class="px-3 py-1.5 rounded-xl text-[11px] font-bold border flex items-center gap-1.5"
+              :class="showPhotoSection ? 'bg-emerald-100 text-emerald-900 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'"
+              class="px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5"
             >
-              <i :class="showPhotoSection ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash'"></i>
-              <span>{{ showPhotoSection ? 'Galerie visible sur le site' : 'Galerie masquée sur le site' }}</span>
+              <i :class="showPhotoSection ? 'fa-solid fa-eye text-emerald-600' : 'fa-solid fa-eye-slash text-slate-400'"></i>
+              <span>{{ showPhotoSection ? 'Visible sur le site public' : 'En attente de publication (Direction)' }}</span>
             </span>
           </div>
 
-          <!-- Formulaire d'envoi -->
-          <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200 grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
-            <div class="md:col-span-3">
-              <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Catégorie</label>
-              <select v-model="newPhotoCategory" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white">
-                <option v-for="cat in photoCategories" :key="cat.id" :value="cat.id">{{ cat.label }}</option>
-              </select>
-            </div>
-
-            <div class="md:col-span-3">
-              <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">N° Dossards (optionnel)</label>
-              <input
-                v-model="newPhotoBibs"
-                type="text"
-                placeholder="Ex. 14, 89, 204"
-                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono bg-white outline-none focus:border-emerald-600"
-              />
-            </div>
-
-            <div class="md:col-span-3">
-              <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Légende (optionnel)</label>
-              <input
-                v-model="newPhotoCaption"
-                type="text"
-                placeholder="Ex. Arrivée 10 km..."
-                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white outline-none focus:border-emerald-600"
-              />
-            </div>
-
-            <div class="md:col-span-3">
-              <label class="w-full py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-2 shadow-xs">
-                <i :class="uploadingPhotos ? 'fa-solid fa-circle-notch fa-spin' : 'fa-solid fa-cloud-arrow-up'"></i>
-                <span>{{ uploadingPhotos ? 'Envoi...' : 'Choisir des photos' }}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  :disabled="uploadingPhotos"
-                  @change="handlePhotoFilesUpload"
-                  class="hidden"
-                />
-              </label>
-            </div>
-          </div>
-
-          <!-- Barre de filtre rapide dans l'admin -->
-          <div v-if="eventPhotos.length > 0" class="flex items-center justify-between flex-wrap gap-3 pt-1">
-            <span class="text-xs font-bold text-slate-600">
-              {{ filteredAdminPhotos.length }} photo(s) affichée(s)
-            </span>
-            <div class="relative w-full sm:w-64">
-              <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs absolute left-3 top-1/2 -translate-y-1/2"></i>
-              <input
-                v-model="adminPhotoBibFilter"
-                type="text"
-                placeholder="Filtrer par dossard ou légende..."
-                class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
-              />
-            </div>
-          </div>
-
-          <!-- Grille des photos déposées -->
-          <div v-if="filteredAdminPhotos.length > 0" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 pt-1">
-            <div
-              v-for="photo in filteredAdminPhotos"
-              :key="photo.id"
-              class="group relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 aspect-square shadow-2xs"
-            >
-              <img :src="photo.image_url" :alt="photo.caption || 'Photo'" class="w-full h-full object-cover" />
-
-              <!-- Badges dossards en haut à gauche -->
-              <div v-if="photo.bib_numbers && photo.bib_numbers.length > 0" class="absolute top-2 left-2 flex flex-wrap gap-1 max-w-[65%]">
-                <span
-                  v-for="bib in photo.bib_numbers.slice(0, 3)"
-                  :key="bib"
-                  class="px-1.5 py-0.5 rounded bg-black/75 text-white font-mono font-bold text-[9px]"
-                >
-                  #{{ bib }}
-                </span>
-                <span v-if="photo.bib_numbers.length > 3" class="px-1.5 py-0.5 rounded bg-black/75 text-white font-mono text-[9px]">
-                  +{{ photo.bib_numbers.length - 3 }}
-                </span>
-              </div>
-
-              <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5 text-white">
-                <span class="text-[9px] uppercase font-extrabold px-1.5 py-0.5 rounded bg-emerald-600">
-                  {{ photoCategories.find(c => c.id === photo.category)?.label || photo.category }}
-                </span>
-                <p v-if="photo.caption" class="text-[11px] font-medium truncate mt-1">{{ photo.caption }}</p>
-              </div>
-
-              <!-- Boutons Modifier dossards & Supprimer -->
-              <div class="absolute top-2 right-2 flex items-center gap-1">
-                <button
-                  @click="openEditPhoto(photo)"
-                  class="w-7 h-7 rounded-lg bg-white/95 hover:bg-emerald-600 text-slate-800 hover:text-white flex items-center justify-center transition cursor-pointer shadow-sm"
-                  title="Identifier les dossards / modifier"
-                >
-                  <i class="fa-solid fa-tag text-[11px]"></i>
-                </button>
-                <button
-                  @click="deleteEventPhoto(photo)"
-                  class="w-7 h-7 rounded-lg bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center transition cursor-pointer shadow-sm"
-                  title="Supprimer cette photo"
-                >
-                  <i class="fa-solid fa-trash text-[11px]"></i>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div v-else class="text-center py-10 text-slate-400 text-xs italic border border-dashed border-slate-200 rounded-2xl">
-            Aucune photo trouvée.
-          </div>
-        </div>
-
-        <!-- MODALE D'IDENTIFICATION DES DOSSARDS SUR UNE PHOTO -->
-        <div v-if="editingPhoto" @click.self="editingPhoto = null" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl relative space-y-4">
-            <button @click="editingPhoto = null" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 cursor-pointer">
-              <i class="fa-solid fa-xmark text-lg"></i>
-            </button>
-
-            <h3 class="text-lg font-black text-slate-900">Identifier les dossards</h3>
-
-            <div class="w-full h-48 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
-              <img :src="editingPhoto.image_url" alt="Aperçu" class="w-full h-full object-contain" />
-            </div>
-
-            <div>
-              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Numéros de dossards présents</label>
-              <input
-                v-model="editPhotoForm.bibsText"
-                type="text"
-                placeholder="Ex. 12, 45, 108, 312"
-                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono outline-none focus:border-emerald-600"
-              />
-              <p class="text-[10px] text-slate-400 mt-1">Séparez chaque numéro par une virgule ou un espace.</p>
-            </div>
-
-            <div class="grid grid-cols-2 gap-3">
+          <div class="p-5 rounded-2xl bg-slate-50 border-2 border-dashed border-emerald-300 space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Catégorie</label>
-                <select v-model="editPhotoForm.category" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Catégorie</label>
+                <select v-model="newPhotoCategory" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none focus:border-emerald-600">
                   <option v-for="cat in photoCategories" :key="cat.id" :value="cat.id">{{ cat.label }}</option>
                 </select>
               </div>
               <div>
-                <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Légende</label>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Numéros de dossards (optionnel)</label>
                 <input
-                  v-model="editPhotoForm.caption"
+                  v-model="newPhotoBibs"
                   type="text"
-                  placeholder="Optionnel"
-                  class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
+                  placeholder="Ex: 14, 108, 245 (séparés par virgule)"
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono outline-none focus:border-emerald-600 bg-white"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Légende commune (optionnel)</label>
+                <input
+                  v-model="newPhotoCaption"
+                  type="text"
+                  placeholder="Ex: Passage au km 5, Podium 10 km..."
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600 bg-white"
                 />
               </div>
             </div>
 
-            <button
-              @click="saveEditedPhoto"
-              class="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition cursor-pointer"
+            <label class="w-full py-4 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-2 shadow-xs">
+              <i :class="uploadingPhotos ? 'fa-solid fa-circle-notch fa-spin' : 'fa-solid fa-cloud-arrow-up text-base'"></i>
+              <span>{{ uploadingPhotos ? 'Envoi des photos en cours...' : 'Sélectionner et importer une ou plusieurs photos' }}</span>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                :disabled="uploadingPhotos"
+                @change="handlePhotoFilesUpload"
+                class="hidden"
+              />
+            </label>
+          </div>
+
+          <div class="flex items-center justify-between gap-3 pt-2 flex-wrap">
+            <div class="relative w-full sm:w-72">
+              <i class="fa-solid fa-hashtag absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+              <input
+                v-model="adminPhotoBibFilter"
+                type="text"
+                placeholder="Filtrer par n° de dossard ou légende..."
+                class="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
+              />
+            </div>
+            <span class="text-xs text-slate-500">{{ filteredAdminPhotos.length }} photo(s) affichée(s)</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            <div
+              v-for="photo in filteredAdminPhotos"
+              :key="photo.id"
+              class="rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 flex flex-col justify-between group shadow-2xs"
             >
-              Enregistrer les dossards
-            </button>
+              <div class="aspect-square overflow-hidden bg-slate-200 relative">
+                <img :src="photo.image_url" :alt="photo.caption || 'Photo événement'" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+                <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-bold">
+                  {{ photoCategories.find(c => c.id === photo.category)?.label || photo.category }}
+                </span>
+              </div>
+
+              <div class="p-3 space-y-2">
+                <div class="flex flex-wrap gap-1">
+                  <span
+                    v-for="bib in (photo.bib_numbers || [])"
+                    :key="bib"
+                    class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-200 text-[10px] font-mono font-bold"
+                  >
+                    #{{ bib }}
+                  </span>
+                  <span v-if="!photo.bib_numbers || photo.bib_numbers.length === 0" class="text-[10px] italic text-slate-400">
+                    Aucun dossard identifié
+                  </span>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/60">
+                  <p class="text-[11px] font-semibold text-slate-700 truncate">
+                    {{ photo.caption || 'Sans légende' }}
+                  </p>
+                  <div class="flex items-center gap-1 flex-shrink-0">
+                    <button
+                      @click="openEditPhoto(photo)"
+                      class="p-1.5 text-slate-500 hover:text-emerald-700 rounded-lg hover:bg-emerald-50 cursor-pointer"
+                      title="Modifier les dossards / légende"
+                    >
+                      <i class="fa-solid fa-pen text-xs"></i>
+                    </button>
+                    <button
+                      @click="deleteEventPhoto(photo)"
+                      class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer"
+                      title="Supprimer cette photo"
+                    >
+                      <i class="fa-solid fa-trash text-xs"></i>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div v-if="filteredAdminPhotos.length === 0" class="col-span-full py-12 text-center text-slate-400 text-xs italic">
+              Aucune photo trouvée.
+            </div>
           </div>
         </div>
       </div>
-      <!-- ================= VUE FACTURES & ATTESTATIONS (SPONSORS, TRÉSORERIE & PRÉSIDENCE) ================= -->
-<div v-if="currentTab === 'factures_docs' && canAccessTab('factures_docs')" class="space-y-6">
-  <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5">
-    <div class="flex items-center justify-between flex-wrap gap-3">
-      <div>
-        <h2 class="text-xl font-black text-slate-900 flex items-center gap-2">
-          <i class="fa-solid fa-file-signature text-emerald-600"></i>
-          <span>Génération de Factures & Attestations PDF</span>
-        </h2>
-        <p class="text-xs text-slate-500 mt-0.5">
-          Préparez le document, vérifiez l'aperçu, puis soumettez-le au Président / Vice-Présidente pour signature et téléchargement PDF.
-        </p>
+
+      <!-- ================= VUE MESSAGES ================= -->
+      <div v-if="currentTab === 'messages' && canAccessTab('messages')" class="grid md:grid-cols-12 gap-6">
+        <div class="md:col-span-5 bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+          <div class="p-4 bg-slate-50 border-b border-slate-200 font-bold text-xs uppercase text-slate-500">Boîte de réception</div>
+          <div class="divide-y divide-slate-100 max-h-[500px] overflow-y-auto">
+            <div v-for="msg in messages" :key="msg.id" @click="selectMsg(msg)" class="p-4 hover:bg-slate-50 cursor-pointer transition flex items-start justify-between gap-2" :class="{ 'bg-emerald-50/40': !msg.read }">
+              <div class="overflow-hidden">
+                <span class="font-bold text-slate-900 text-sm block truncate">{{ msg.nom }}</span>
+                <p class="text-xs text-slate-500 truncate mt-1">{{ msg.message }}</p>
+              </div>
+              <span v-if="!msg.read" class="w-2 h-2 rounded-full bg-emerald-600 flex-shrink-0 mt-1.5"></span>
+            </div>
+            <div v-if="messages.length === 0" class="p-8 text-center text-slate-400 text-xs">Aucun message reçu.</div>
+          </div>
+        </div>
+
+        <div class="md:col-span-7 bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
+          <div v-if="selectedMessage">
+            <div class="flex justify-between items-start pb-4 border-b border-slate-100 mb-4 flex-wrap gap-2">
+              <div>
+                <h3 class="text-lg font-extrabold text-slate-900">{{ selectedMessage.nom }}</h3>
+                <a :href="`mailto:${selectedMessage.email}`" class="text-xs text-emerald-700 font-semibold hover:underline">{{ selectedMessage.email }}</a>
+              </div>
+              <div class="flex gap-2">
+                <button @click="openFaqModalFromMessage(selectedMessage)" class="px-3 py-1.5 bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs font-bold rounded-lg transition cursor-pointer">
+                  <i class="fa-solid fa-star mr-1"></i> Publier sur la FAQ
+                </button>
+                <button @click="deleteMsg(selectedMessage.id)" class="px-3 py-1.5 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-bold rounded-lg transition cursor-pointer">Supprimer</button>
+              </div>
+            </div>
+            <p class="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed bg-slate-50 p-4 rounded-xl border border-slate-100">{{ selectedMessage.message }}</p>
+          </div>
+          <div v-else class="h-full min-h-[250px] flex items-center justify-center text-slate-400 text-sm">Sélectionnez un message pour le lire</div>
+        </div>
       </div>
 
-      <div class="text-[11px] bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-slate-600">
-        <strong>{{ ASSO_LEGAL_INFO.name }}</strong> • RNA {{ ASSO_LEGAL_INFO.rna }} • SIRET {{ ASSO_LEGAL_INFO.siret }} • APE {{ ASSO_LEGAL_INFO.ape }}
+      <!-- ================= VUE BÉNÉVOLES ================= -->
+      <div v-if="currentTab === 'benevoles' && canAccessTab('benevoles')" class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
+        <h3 class="font-bold text-slate-900 mb-4">Candidatures Bénévoles ({{ volunteers.length }})</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-slate-200 text-slate-400 uppercase">
+                <th class="py-3 px-3">Identité</th>
+                <th class="py-3 px-3">Contact</th>
+                <th class="py-3 px-3">Disponibilité</th>
+                <th class="py-3 px-3">Pôle souhaité</th>
+                <th class="py-3 px-3">Message</th>
+                <th class="py-3 px-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              <tr v-for="vol in volunteers" :key="vol.id" class="hover:bg-slate-50">
+                <td class="py-3 px-3 font-bold text-slate-900 whitespace-nowrap">{{ vol.prenom }} {{ vol.nom }}</td>
+                <td class="py-3 px-3 text-slate-600">
+                  <div>{{ vol.email }}</div>
+                  <div class="text-slate-400">{{ vol.telephone }}</div>
+                </td>
+                <td class="py-3 px-3">
+                  <span class="px-2 py-0.5 bg-emerald-50 text-emerald-800 rounded font-medium text-[11px]">
+                    {{ availabilityLabels[vol.disponibilite] || vol.disponibilite }}
+                  </span>
+                </td>
+                <td class="py-3 px-3 font-semibold text-slate-700">{{ poleLabels[vol.pole_prefere] || vol.pole_prefere }}</td>
+                <td class="py-3 px-3 text-slate-500 max-w-xs truncate">{{ vol.message || '-' }}</td>
+                <td class="py-3 px-3 text-right">
+                  <button @click="deleteVolunteer(vol.id)" class="text-rose-600 hover:underline font-bold cursor-pointer">Retirer</button>
+                </td>
+              </tr>
+              <tr v-if="volunteers.length === 0">
+                <td colspan="6" class="py-8 text-center text-slate-400 italic">Aucune candidature de bénévole enregistrée.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
+
+      <!-- ================= VUE FAQ ================= -->
+      <div v-if="currentTab === 'faq' && canAccessTab('faq')" class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
+        <div class="flex items-center justify-between mb-6">
+          <h3 class="font-bold text-slate-900">Questions / Réponses affichées sur le site</h3>
+          <button @click="openManualFaqModal" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl transition cursor-pointer">
+            <i class="fa-solid fa-plus mr-1"></i> Créer une question FAQ
+          </button>
+        </div>
+
+        <div class="space-y-4">
+          <div v-for="faq in faqs" :key="faq.id" class="p-4 rounded-xl bg-slate-50 border border-slate-200 flex justify-between items-start gap-4">
+            <div>
+              <h4 class="font-bold text-slate-900 text-sm mb-1">{{ faq.question }}</h4>
+              <p class="text-xs text-slate-600">{{ faq.reponse }}</p>
+            </div>
+            <button @click="deleteFaq(faq.id)" class="text-rose-600 text-xs font-bold hover:underline flex-shrink-0 cursor-pointer">Supprimer</button>
+          </div>
+          <div v-if="faqs.length === 0" class="text-center py-8 text-slate-400 text-xs italic">Aucune question publiée sur la FAQ.</div>
+        </div>
+      </div>
+
+      <!-- ================= VUE DOCUMENTS OFFICIELS (RÈGLEMENT, DROIT IMAGE...) ================= -->
+      <div v-if="currentTab === 'documents' && canAccessTab('documents')" class="space-y-6">
+        <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5">
+          <div>
+            <h2 class="text-xl font-black text-slate-900 flex items-center gap-2">
+              <i class="fa-solid fa-file-lines text-emerald-600"></i>
+              <span>Documents & Règlements Officiels ({{ eventDocuments.length }})</span>
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Ajoutez ici le règlement de course, le formulaire de droit à l'image ou toute attestation téléchargeable sur le site.
+            </p>
+          </div>
+
+          <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Titre du document *</label>
+                <input
+                  v-model="docForm.title"
+                  type="text"
+                  placeholder="Ex: Règlement officiel des courses 2027"
+                  class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600 bg-white"
+                />
+              </div>
+
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Type de document</label>
+                <select v-model="docForm.category" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none focus:border-emerald-600">
+                  <option v-for="cat in docCategories" :key="cat.id" :value="cat.id">{{ cat.label }}</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Description courte</label>
+              <input
+                v-model="docForm.description"
+                type="text"
+                placeholder="Ex: Conditions de participation, sécurité, certificats médicaux et modalités..."
+                class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600 bg-white"
+              />
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Importer un fichier (PDF, DOCX, JPG...)</label>
+                <label class="w-full py-2.5 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2">
+                  <i :class="uploadingDocFile ? 'fa-solid fa-circle-notch fa-spin' : 'fa-solid fa-upload'"></i>
+                  <span>{{ uploadingDocFile ? 'Importation...' : (docForm.file_url ? 'Fichier prêt (remplacer)' : 'Choisir un fichier') }}</span>
+                  <input type="file" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg" :disabled="uploadingDocFile" @change="handleDocFileUpload" class="hidden" />
+                </label>
+              </div>
+
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Ou lien externe (Google Drive, PDF en ligne...)</label>
+                <input
+                  v-model="docForm.external_url"
+                  type="url"
+                  placeholder="https://..."
+                  class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-mono outline-none focus:border-emerald-600 bg-white"
+                />
+              </div>
+            </div>
+
+            <div class="flex justify-end">
+              <button
+                type="button"
+                @click="addEventDocument"
+                :disabled="savingDocument"
+                class="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center gap-2 disabled:opacity-50"
+              >
+                <i class="fa-solid fa-plus"></i>
+                <span>{{ savingDocument ? 'Enregistrement...' : 'Publier le document sur le site' }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-2.5">
+            <div
+              v-for="doc in eventDocuments"
+              :key="doc.id"
+              class="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-4 hover:bg-white transition"
+            >
+              <div class="flex items-start gap-3">
+                <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center flex-shrink-0">
+                  <i class="fa-solid fa-file-pdf text-base"></i>
+                </div>
+                <div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <h4 class="font-bold text-slate-900 text-sm">{{ doc.title }}</h4>
+                    <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold uppercase">
+                      {{ docCategories.find(c => c.id === doc.category)?.label || doc.category }}
+                    </span>
+                  </div>
+                  <p v-if="doc.description" class="text-xs text-slate-500 mt-0.5">{{ doc.description }}</p>
+                  <a
+                    v-if="doc.file_url || doc.external_url"
+                    :href="doc.file_url || doc.external_url"
+                    target="_blank"
+                    class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline mt-1"
+                  >
+                    <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+                    <span>Consulter le fichier</span>
+                  </a>
+                </div>
+              </div>
+
+              <button
+                @click="deleteEventDocument(doc)"
+                class="p-2 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer flex-shrink-0"
+                title="Supprimer ce document"
+              >
+                <i class="fa-solid fa-trash text-xs"></i>
+              </button>
+            </div>
+
+            <div v-if="eventDocuments.length === 0" class="text-center py-8 text-slate-400 text-xs italic">
+              Aucun document publié pour le moment.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= VUE FACTURES & ATTESTATIONS (SPONSORS / TRÉSORERIE / DIRECTION) ================= -->
+      <div v-if="currentTab === 'factures_docs' && canAccessTab('factures_docs')" class="space-y-6">
+        <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-6">
+          <div class="flex items-center justify-between flex-wrap gap-4">
+            <div>
+              <h2 class="text-xl font-black text-slate-900 flex items-center gap-2">
+                <i class="fa-solid fa-file-signature text-emerald-600"></i>
+                <span>Factures & Attestations Partenaires</span>
+              </h2>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Rédigez le document, prévisualisez-le, puis envoyez-le pour signature officielle du Président / Vice-Présidente.
+              </p>
+            </div>
+
+            <!-- 3 BOUTONS DE RUBRIQUES -->
+            <div class="flex items-center gap-2 flex-wrap">
+              <button
+                v-for="sec in docSectionConfigs"
+                :key="sec.id"
+                type="button"
+                @click="activeDocSection = sec.id"
+                :class="activeDocSection === sec.id ? 'bg-emerald-700 text-white font-bold shadow-xs' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 font-semibold'"
+                class="px-3.5 py-2 rounded-xl text-xs transition cursor-pointer"
+              >
+                {{ sec.title }}
+              </button>
+            </div>
+          </div>
+
+          <!-- SECTION 1 : FACTURE SPONSORING FINANCIER -->
+          <div v-if="activeDocSection === 'facture_sponsoring'" class="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
+            <h3 class="text-sm font-black text-slate-900">1. Facture — Sponsoring Financier</h3>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">N° Facture *</label>
+                <input v-model="financialForms.facture_sponsoring.doc_number" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Date d'émission *</label>
+                <input
+                  v-model="financialForms.facture_sponsoring.issue_date"
+                  @change="financialForms.facture_sponsoring.due_date = addDaysToDateStr(financialForms.facture_sponsoring.issue_date, 30)"
+                  type="date"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Date limite paiement (30j)</label>
+                <input v-model="financialForms.facture_sponsoring.due_date" type="date" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Date et lieu événement</label>
+                <input v-model="financialForms.facture_sponsoring.event_date_location" type="text" placeholder="23/05/2027 — Athée-sur-Cher" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Prix unitaire (€) *</label>
+                <input v-model.number="financialForms.facture_sponsoring.amount" type="number" step="0.01" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Quantité</label>
+                <input v-model.number="financialForms.facture_sponsoring.quantity" type="number" min="1" step="1" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Entreprise partenaire *</label>
+                <input v-model="financialForms.facture_sponsoring.partner_name" type="text" placeholder="Raison sociale" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Interlocuteur (Nom)</label>
+                <input v-model="financialForms.facture_sponsoring.contact_name" type="text" placeholder="Jean Dupont" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Fonction</label>
+                <input v-model="financialForms.facture_sponsoring.contact_role" type="text" placeholder="Gérant / Directeur" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Adresse postale du client</label>
+                <input v-model="financialForms.facture_sponsoring.partner_address" type="text" placeholder="Rue, Code postal, Ville" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">N° SIRET / TVA client</label>
+                <input v-model="financialForms.facture_sponsoring.partner_siret" type="text" placeholder="14 chiffres" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white" />
+              </div>
+            </div>
+
+            <div class="space-y-3">
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                  Contreparties accordées au partenaire
+                </label>
+                <select
+                  v-model="financialForms.facture_sponsoring.counterpart_pack"
+                  @change="onSelectCounterpartPack('facture_sponsoring')"
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none focus:border-emerald-600"
+                >
+                  <option
+                    v-for="opt in counterpartOptions"
+                    :key="opt.id"
+                    :value="opt.id"
+                  >
+                    {{ opt.label }}
+                  </option>
+                </select>
+              </div>
+
+              <div
+                v-if="financialForms.facture_sponsoring.counterpart_pack !== 'autre'"
+                class="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-slate-700 whitespace-pre-line leading-relaxed"
+              >
+                <div class="text-[10px] font-black uppercase text-emerald-800 mb-1">
+                  Détail qui apparaîtra dans le tableau de la facture :
+                </div>
+                {{ getResolvedCounterpartsText(financialForms.facture_sponsoring) }}
+              </div>
+
+              <div v-else>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                  Rédiger la contrepartie personnalisée *
+                </label>
+                <textarea
+                  v-model="financialForms.facture_sponsoring.custom_counterpart"
+                  rows="3"
+                  placeholder="Décrivez précisément les contreparties convenues avec le partenaire..."
+                  class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none focus:border-emerald-600"
+                ></textarea>
+              </div>
+            </div>
+            <div class="p-3.5 rounded-xl bg-slate-100 border border-slate-200 text-[11px] text-slate-600 space-y-1">
+              <div class="font-black uppercase text-slate-700 text-[10px] flex items-center gap-1.5">
+                <i class="fa-solid fa-scale-balanced text-emerald-700"></i>
+                <span>Mentions légales & bancaires intégrées automatiquement sur la facture :</span>
+              </div>
+              <p>• <strong>Émetteur :</strong> {{ ASSO_LEGAL_INFO.name }} — {{ ASSO_LEGAL_INFO.address }} (SIRET : {{ ASSO_LEGAL_INFO.siret }} | RNA : {{ ASSO_LEGAL_INFO.rna }} | APE : {{ ASSO_LEGAL_INFO.ape }})</p>
+              <p>• <strong>Fiscalité :</strong> TVA non applicable, article 293 B du CGI.</p>
+              <p>• <strong>Règlement :</strong> Virement bancaire (IBAN : <span class="font-mono">{{ ASSO_LEGAL_INFO.iban }}</span> — BIC : <span class="font-mono">{{ ASSO_LEGAL_INFO.bic }}</span>), pénalités légales et indemnité forfaitaire de 40 €.</p>
+            </div>
+            <div class="flex justify-end gap-2.5 pt-2">
+              <button type="button" @click="openPreviewBeforeSubmit('facture_sponsoring')" class="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl cursor-pointer">
+                <i class="fa-regular fa-eye mr-1"></i> Prévisualiser la facture
+              </button>
+              <button type="button" @click="submitFinancialDocumentForValidation('facture_sponsoring')" :disabled="savingFinancialDoc" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer">
+                <i class="fa-solid fa-paper-plane mr-1"></i> {{ isDirection ? 'Valider & Signer' : 'Envoyer pour signature' }}
+              </button>
+            </div>
+          </div>
+
+          <!-- SECTION 2 : ATTESTATION DE DON / REÇU -->
+          <div v-if="activeDocSection === 'attestation_don'" class="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
+            <h3 class="text-sm font-black text-slate-900">2. Attestation de Don / Reçu (Hors réduction d'impôt)</h3>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Réf. Document *</label>
+                <input v-model="financialForms.attestation_don.doc_number" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Date du versement *</label>
+                <input v-model="financialForms.attestation_don.issue_date" type="date" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Montant versé (€) *</label>
+                <input v-model.number="financialForms.attestation_don.amount" type="number" step="0.01" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Nature du donateur</label>
+                <select v-model="financialForms.attestation_don.partner_type" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                  <option value="Entreprise">Entreprise</option>
+                  <option value="Particulier">Particulier</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Nom / Raison sociale *</label>
+                <input v-model="financialForms.attestation_don.partner_name" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Mode de règlement</label>
+                <select v-model="financialForms.attestation_don.payment_mode" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                  <option value="Virement bancaire">Virement bancaire</option>
+                  <option value="Chèque">Chèque</option>
+                  <option value="Espèces">Espèces</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Montant en toutes lettres</label>
+                <input v-model="financialForms.attestation_don.amount_words" type="text" placeholder="Ex: deux cents euros" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Adresse postale</label>
+                <input v-model="financialForms.attestation_don.partner_address" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">E-mail ou Téléphone</label>
+                <input v-model="financialForms.attestation_don.partner_contact_info" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+              </div>
+            </div>
+
+            <div class="flex justify-end gap-2.5 pt-2">
+              <button type="button" @click="openPreviewBeforeSubmit('attestation_don')" class="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl cursor-pointer">
+                <i class="fa-regular fa-eye mr-1"></i> Prévisualiser l'attestation
+              </button>
+              <button type="button" @click="submitFinancialDocumentForValidation('attestation_don')" :disabled="savingFinancialDoc" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer">
+                <i class="fa-solid fa-paper-plane mr-1"></i> {{ isDirection ? 'Valider & Signer' : 'Envoyer pour signature' }}
+              </button>
+            </div>
+          </div>
+
+          <!-- SECTION 3 : FACTURE DOTATION / MATÉRIEL -->
+<div v-if="activeDocSection === 'facture_materiel'" class="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
+  <h3 class="text-sm font-black text-slate-900">3. Facture — Dotation / Matériel (Échange Marchandise)</h3>
+
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+    <div>
+      <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">N° Facture Matériel *</label>
+      <input v-model="financialForms.facture_materiel.doc_number" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
     </div>
+    <div>
+      <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Date d'émission *</label>
+      <input
+        v-model="financialForms.facture_materiel.issue_date"
+        @change="financialForms.facture_materiel.due_date = addDaysToDateStr(financialForms.facture_materiel.issue_date, 30)"
+        type="date"
+        class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+      />
+    </div>
+    <div>
+      <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Date et lieu événement</label>
+      <input v-model="financialForms.facture_materiel.event_date_location" type="text" placeholder="23/05/2027 — Athée-sur-Cher" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+    </div>
+  </div>
 
-    <!-- Sélecteur des 3 sections -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+    <div>
+    <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Entreprise partenaire *</label>
+    <input v-model="financialForms.facture_materiel.partner_name" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+  </div>
+  <div>
+    <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Interlocuteur (Nom)</label>
+    <input v-model="financialForms.facture_materiel.contact_name" type="text" placeholder="Jean Dupont" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+  </div>
+  <div>
+    <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Fonction</label>
+    <input v-model="financialForms.facture_materiel.contact_role" type="text" placeholder="Gérant / Directeur" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+  </div>
+  </div>
+
+  <div>
+    <div>
+    <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Adresse postale client</label>
+    <input v-model="financialForms.facture_materiel.partner_address" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+  </div>
+  <div>
+    <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">N° SIRET client</label>
+    <input v-model="financialForms.facture_materiel.partner_siret" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white" />
+  </div>
+  <div>
+    <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">Date limite (30j)</label>
+    <input v-model="financialForms.facture_materiel.due_date" type="date" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+  </div>
+  </div>
+
+  <!-- LIGNES DE MATÉRIEL / DOTATION -->
+  <div class="p-4 rounded-xl bg-white border border-slate-200 space-y-3">
+    <div class="flex items-center justify-between">
+      <label class="text-[11px] font-black uppercase text-slate-700">
+        Lignes de produits / matériels fournis *
+      </label>
       <button
-        v-for="sec in docSectionConfigs"
-        :key="sec.id"
         type="button"
-        @click="activeDocSection = sec.id"
-        :class="activeDocSection === sec.id
-          ? 'bg-emerald-700 text-white border-emerald-700 font-extrabold shadow-xs'
-          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 font-bold'"
-        class="p-3.5 rounded-xl border text-xs text-left transition cursor-pointer"
+        @click="addMaterialLine"
+        class="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-[11px] font-bold cursor-pointer flex items-center gap-1"
       >
-        {{ sec.title }}
+        <i class="fa-solid fa-plus"></i>
+        <span>Ajouter une ligne</span>
       </button>
     </div>
 
-    <!-- SECTION 1 : FACTURE SPONSORING FINANCIER -->
-    <div v-if="activeDocSection === 'facture_sponsoring'" class="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
-      <h3 class="text-sm font-black text-slate-900">1. Facture — Sponsoring Financier</h3>
-
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Numéro de facture (Nom du PDF) *</label>
-          <input v-model="financialForms.facture_sponsoring.doc_number" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Date d'émission *</label>
-          <input v-model="financialForms.facture_sponsoring.issue_date" type="date" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Montant net (€) *</label>
-          <input v-model.number="financialForms.facture_sponsoring.amount" type="number" step="0.01" min="0" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
-        </div>
+    <div
+      v-for="(line, idx) in financialForms.facture_materiel.items"
+      :key="idx"
+      class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-slate-50 p-2.5 rounded-xl border border-slate-200"
+    >
+      <div class="sm:col-span-6">
+        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">Dénomination *</label>
+        <input
+          v-model="line.description"
+          type="text"
+          placeholder="Ex: Packs d'eau 50cl, Lots podium..."
+          class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+        />
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Entreprise partenaire *</label>
-          <input v-model="financialForms.facture_sponsoring.partner_name" type="text" placeholder="Raison sociale" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">À l'attention de</label>
-          <input v-model="financialForms.facture_sponsoring.contact_name" type="text" placeholder="Prénom Nom" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Fonction</label>
-          <input v-model="financialForms.facture_sponsoring.contact_role" type="text" placeholder="Ex. Gérant, Directeur..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
-        </div>
+      <div class="sm:col-span-3">
+        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">Prix unitaire (€) *</label>
+        <input
+          v-model.number="line.unit_price"
+          type="number"
+          step="0.01"
+          min="0"
+          class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-mono font-bold bg-white"
+        />
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Adresse complète de l'entreprise</label>
-          <input v-model="financialForms.facture_sponsoring.partner_address" type="text" placeholder="Rue, Code postal, Ville" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">N° SIRET / TVA partenaire</label>
-          <input v-model="financialForms.facture_sponsoring.partner_siret" type="text" placeholder="14 chiffres" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white" />
-        </div>
-      </div>
-      <!-- Choix des contreparties -->
-      <div class="space-y-2.5">
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Contreparties accordées au partenaire *</label>
-          <select
-            v-model="financialForms.facture_materiel.counterpart_pack"
-            @change="onSelectCounterpartPack('facture_materiel')"
-            class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none focus:border-emerald-600"
-          >
-            <option v-for="opt in counterpartOptions" :key="opt.id" :value="opt.id">
-              {{ opt.label }}
-            </option>
-          </select>
-        </div>
-
-        <div v-if="financialForms.facture_materiel.counterpart_pack === 'autre'">
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Précisez les contreparties personnalisées *</label>
-          <textarea
-            v-model="financialForms.facture_materiel.custom_counterpart"
-            rows="3"
-            placeholder="Ex. Présence du logo sur les t-shirts bénévoles, stand dédié sur le village..."
-            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none focus:border-emerald-600"
-          ></textarea>
-        </div>
-
-        <div
-          v-else
-          class="p-3 rounded-xl bg-white border border-slate-200 text-[11px] text-slate-600 whitespace-pre-line leading-relaxed"
-        >
-          {{ counterpartOptions.find(o => o.id === financialForms.facture_materiel.counterpart_pack)?.details }}
-        </div>
-      </div>
-      <div class="flex justify-end gap-2.5 pt-2">
-        <button type="button" @click="openPreviewBeforeSubmit('facture_sponsoring')" class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs cursor-pointer">
-          <i class="fa-regular fa-eye mr-1.5"></i>Visuel avant validation
-        </button>
-        <button type="button" @click="submitFinancialDocumentForValidation('facture_sponsoring')" :disabled="savingFinancialDoc" class="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer">
-          {{ isDirection ? 'Valider et signer directement' : 'Envoyer à la Présidence pour signature' }}
-        </button>
-      </div>
-    </div>
-
-    <!-- SECTION 2 : ATTESTATION DE DON -->
-    <div v-if="activeDocSection === 'attestation_don'" class="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
-      <h3 class="text-sm font-black text-slate-900">2. Attestation de Don / Reçu de Versement (Hors réduction d'impôt)</h3>
-
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Référence (Nom du PDF) *</label>
-          <input v-model="financialForms.attestation_don.doc_number" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Date du versement *</label>
-          <input v-model="financialForms.attestation_don.issue_date" type="date" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Nature du donateur</label>
-          <select v-model="financialForms.attestation_don.partner_type" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
-            <option value="Entreprise">Entreprise</option>
-            <option value="Particulier">Particulier</option>
-          </select>
-        </div>
+      <div class="sm:col-span-2">
+        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">Quantité *</label>
+        <input
+          v-model.number="line.quantity"
+          type="number"
+          min="1"
+          step="1"
+          class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-mono font-bold bg-white"
+        />
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Nom / Raison sociale *</label>
-          <input v-model="financialForms.attestation_don.partner_name" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Adresse complète</label>
-          <input v-model="financialForms.attestation_don.partner_address" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Téléphone / E-mail</label>
-          <input v-model="financialForms.attestation_don.partner_contact_info" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Montant versé (€) *</label>
-          <input v-model.number="financialForms.attestation_don.amount" type="number" step="0.01" min="0" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Montant en toutes lettres</label>
-          <input v-model="financialForms.attestation_don.amount_words" type="text" placeholder="Ex. Deux cents euros" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Mode de règlement</label>
-          <input v-model="financialForms.attestation_don.payment_mode" type="text" placeholder="Virement / Chèque n°... / Espèces" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
-        </div>
-      </div>
-
-      <div class="flex justify-end gap-2.5 pt-2">
-        <button type="button" @click="openPreviewBeforeSubmit('attestation_don')" class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs cursor-pointer">
-          <i class="fa-regular fa-eye mr-1.5"></i>Visuel avant validation
-        </button>
-        <button type="button" @click="submitFinancialDocumentForValidation('attestation_don')" :disabled="savingFinancialDoc" class="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer">
-          {{ isDirection ? 'Valider et signer directement' : 'Envoyer à la Présidence pour signature' }}
-        </button>
-      </div>
-    </div>
-
-    <!-- SECTION 3 : FACTURE DOTATION / PARTENARIAT MATÉRIEL -->
-    <div v-if="activeDocSection === 'facture_materiel'" class="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
-      <h3 class="text-sm font-black text-slate-900">3. Facture de Partenariat Matériel / Dotation (Échange Marchandise)</h3>
-
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Numéro de facture (Nom du PDF) *</label>
-          <input v-model="financialForms.facture_materiel.doc_number" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Date d'émission *</label>
-          <input v-model="financialForms.facture_materiel.issue_date" type="date" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Valorisation (€) *</label>
-          <input v-model.number="financialForms.facture_materiel.amount" type="number" step="0.01" min="0" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold bg-white" />
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Entreprise partenaire *</label>
-          <input v-model="financialForms.facture_materiel.partner_name" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">À l'attention de</label>
-          <input v-model="financialForms.facture_materiel.contact_name" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Fonction</label>
-          <input v-model="financialForms.facture_materiel.contact_role" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
-        </div>
-      </div>
-      <!-- Choix des contreparties -->
-      <div class="space-y-2.5">
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Contreparties accordées au partenaire *</label>
-          <select
-            v-model="financialForms.facture_sponsoring.counterpart_pack"
-            @change="onSelectCounterpartPack('facture_sponsoring')"
-            class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none focus:border-emerald-600"
-          >
-            <option v-for="opt in counterpartOptions" :key="opt.id" :value="opt.id">
-              {{ opt.label }}
-            </option>
-          </select>
-        </div>
-
-        <!-- Champ libre si "Autre" est sélectionné -->
-        <div v-if="financialForms.facture_sponsoring.counterpart_pack === 'autre'">
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Précisez les contreparties personnalisées *</label>
-          <textarea
-            v-model="financialForms.facture_sponsoring.custom_counterpart"
-            rows="3"
-            placeholder="Ex. Présence du logo sur les t-shirts bénévoles, stand dédié sur le village..."
-            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none focus:border-emerald-600"
-          ></textarea>
-        </div>
-
-        <!-- Aperçu du contenu du pack sélectionné -->
-        <div
-          v-else
-          class="p-3 rounded-xl bg-white border border-slate-200 text-[11px] text-slate-600 whitespace-pre-line leading-relaxed"
-        >
-          {{ counterpartOptions.find(o => o.id === financialForms.facture_sponsoring.counterpart_pack)?.details }}
-        </div>
-      </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Adresse</label>
-          <input v-model="financialForms.facture_materiel.partner_address" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">N° SIRET partenaire</label>
-          <input v-model="financialForms.facture_materiel.partner_siret" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white" />
-        </div>
-      </div>
-
-      <div>
-        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Détail du matériel remis (dotation) *</label>
-        <textarea v-model="financialForms.facture_materiel.material_details" rows="2" placeholder="Ex. 40 t-shirts personnalisés, packs d'eau, ravitaillements, lots podium..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"></textarea>
-      </div>
-
-      <div class="flex justify-end gap-2.5 pt-2">
-        <button type="button" @click="openPreviewBeforeSubmit('facture_materiel')" class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs cursor-pointer">
-          <i class="fa-regular fa-eye mr-1.5"></i>Visuel avant validation
-        </button>
-        <button type="button" @click="submitFinancialDocumentForValidation('facture_materiel')" :disabled="savingFinancialDoc" class="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer">
-          {{ isDirection ? 'Valider et signer directement' : 'Envoyer à la Présidence pour signature' }}
-        </button>
-      </div>
-    </div>
-
-    <!-- HISTORIQUE & CIRCUIT DE VALIDATION / TÉLÉCHARGEMENT PDF -->
-    <div class="space-y-3 pt-2">
-      <h3 class="text-sm font-black text-slate-900">Suivi des documents, validation Présidence & téléchargement PDF</h3>
-
-      <div class="overflow-x-auto border border-slate-200 rounded-2xl">
-        <table class="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr class="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-extrabold">
-              <th class="p-3">Numéro / Fichier</th>
-              <th class="p-3">Type</th>
-              <th class="p-3">Partenaire / Donateur</th>
-              <th class="p-3">Montant / Valorisation</th>
-              <th class="p-3">Statut Signature</th>
-              <th class="p-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-100">
-            <tr v-for="doc in financialDocuments" :key="doc.id" class="hover:bg-slate-50/70">
-              <td class="p-3 font-mono font-black text-slate-900">{{ doc.doc_number }}.pdf</td>
-              <td class="p-3">
-                <span :class="[docSectionConfigs.find(c => c.id === doc.doc_type)?.badge, 'px-2 py-0.5 rounded text-[10px] font-bold border']">
-                  {{ docSectionConfigs.find(c => c.id === doc.doc_type)?.title }}
-                </span>
-              </td>
-              <td class="p-3 font-bold text-slate-800">{{ doc.partner_name }}</td>
-              <td class="p-3 font-mono font-bold text-emerald-800">{{ Number(doc.amount || 0).toFixed(2) }} €</td>
-              <td class="p-3">
-                <span v-if="doc.status === 'valide'" class="px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-black inline-flex items-center gap-1">
-                  <i class="fa-solid fa-signature"></i>
-                  <span>Signé ({{ doc.validated_by }})</span>
-                </span>
-                <span v-else class="px-2.5 py-1 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
-                  <i class="fa-regular fa-clock"></i>
-                  <span>En attente Président / Vice-Présidente</span>
-                </span>
-              </td>
-              <td class="p-3 text-right whitespace-nowrap space-x-1.5">
-                <button
-                  type="button"
-                  @click="previewFinancialDoc = doc"
-                  class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-[11px] cursor-pointer"
-                  title="Aperçu"
-                >
-                  <i class="fa-regular fa-eye"></i>
-                </button>
-
-                <button
-                  v-if="isDirection && doc.status !== 'valide'"
-                  type="button"
-                  @click="validateAndSignFinancialDoc(doc)"
-                  class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer"
-                >
-                  <i class="fa-solid fa-pen-nib mr-1"></i>Valider & Signer
-                </button>
-
-                <button
-                  v-if="doc.status === 'valide'"
-                  type="button"
-                  @click="downloadSignedPdf(doc)"
-                  class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px] cursor-pointer"
-                >
-                  <i class="fa-solid fa-file-pdf mr-1"></i>Télécharger PDF
-                </button>
-
-                <button
-                  type="button"
-                  @click="deleteFinancialDoc(doc.id)"
-                  class="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
-                  title="Supprimer"
-                >
-                  <i class="fa-solid fa-trash text-xs"></i>
-                </button>
-              </td>
-            </tr>
-
-            <tr v-if="financialDocuments.length === 0">
-              <td colspan="6" class="p-8 text-center text-xs italic text-slate-400">
-                Aucun document généré pour le moment.
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-</div>
-      <!-- ================= VUE DOCUMENTS OFFICIELS ================= -->
-<div v-if="currentTab === 'documents' && canAccessTab('documents')" class="space-y-6">
-  <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-6">
-    <div>
-      <h2 class="text-xl font-black text-slate-900 flex items-center gap-2">
-        <i class="fa-solid fa-file-lines text-emerald-600"></i>
-        <span>Documents & Règlements du Site</span>
-      </h2>
-      <p class="text-xs text-slate-500 mt-0.5">
-        Ajoutez ou supprimez le règlement, la charte droit à l'image ou tout autre document affiché en bas de page.
-      </p>
-    </div>
-
-    <!-- Formulaire d'ajout -->
-    <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Titre *</label>
-          <input
-            v-model="docForm.title"
-            type="text"
-            placeholder="Ex. Règlement de la course 2027"
-            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none focus:border-emerald-600"
-          />
-        </div>
-
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Type de document</label>
-          <select v-model="docForm.category" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white">
-            <option v-for="c in docCategories" :key="c.id" :value="c.id">{{ c.label }}</option>
-          </select>
-        </div>
-
-        <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Lien externe (optionnel)</label>
-          <input
-            v-model="docForm.external_url"
-            type="text"
-            placeholder="https://..."
-            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white outline-none focus:border-emerald-600"
-          />
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-        <div class="md:col-span-7">
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Description courte (optionnel)</label>
-          <input
-            v-model="docForm.description"
-            type="text"
-            placeholder="Ex. Modalités d'inscription, certificat / PPS, autorisation photos..."
-            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white outline-none focus:border-emerald-600"
-          />
-        </div>
-
-        <div class="md:col-span-3">
-          <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Fichier PDF / Image</label>
-          <label class="w-full py-2.5 px-3 bg-white hover:bg-emerald-50 text-emerald-800 border border-slate-300 font-bold text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-2">
-            <i :class="uploadingDocFile ? 'fa-solid fa-circle-notch fa-spin' : 'fa-solid fa-paperclip'"></i>
-            <span class="truncate">{{ uploadingDocFile ? 'Envoi...' : (docForm.file_url ? 'Fichier joint ✓' : 'Joindre un fichier') }}</span>
-            <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" :disabled="uploadingDocFile" @change="handleDocFileUpload" class="hidden" />
-          </label>
-        </div>
-
-        <div class="md:col-span-2 md:self-end">
-          <button
-            type="button"
-            @click="addEventDocument"
-            :disabled="savingDocument"
-            class="w-full py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl transition cursor-pointer shadow-xs"
-          >
-            {{ savingDocument ? '...' : 'Ajouter' }}
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Liste des documents existants avec suppression -->
-    <div v-if="eventDocuments.length > 0" class="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden">
-      <div
-        v-for="doc in eventDocuments"
-        :key="doc.id"
-        class="p-4 bg-white hover:bg-slate-50 flex items-center justify-between gap-4 transition"
-      >
-        <div>
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase">
-              {{ docCategories.find(c => c.id === doc.category)?.label || doc.category }}
-            </span>
-            <h4 class="font-bold text-slate-900 text-sm">{{ doc.title }}</h4>
-          </div>
-          <p v-if="doc.description" class="text-xs text-slate-500 mt-0.5">{{ doc.description }}</p>
-          <a
-            v-if="doc.file_url || doc.external_url"
-            :href="doc.file_url || doc.external_url"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="text-[11px] font-semibold text-emerald-700 hover:underline inline-block mt-1"
-          >
-            Voir le lien / fichier
-          </a>
-        </div>
-
+      <div class="sm:col-span-1 flex justify-end pt-3 sm:pt-4">
         <button
           type="button"
-          @click="deleteEventDocument(doc)"
-          class="p-2 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition cursor-pointer flex-shrink-0"
-          title="Supprimer ce document"
+          @click="removeMaterialLine(idx)"
+          :disabled="financialForms.facture_materiel.items.length === 1"
+          class="p-1.5 text-slate-400 hover:text-rose-600 disabled:opacity-30 cursor-pointer"
+          title="Supprimer cette ligne"
         >
           <i class="fa-solid fa-trash text-xs"></i>
         </button>
       </div>
     </div>
 
-    <div v-else class="text-center py-8 text-slate-400 text-xs italic border border-dashed border-slate-200 rounded-2xl">
-      Aucun document publié pour le moment.
+    <div class="text-right text-xs font-bold text-slate-700 pt-1">
+      Valorisation totale :
+      <span class="font-mono text-emerald-800 text-sm">
+        {{ getMaterialDocTotal(financialForms.facture_materiel).toFixed(2).replace('.', ',') }} €
+      </span>
     </div>
+  </div>
+  <!-- (Conservez ensuite le sélecteur de contreparties et les boutons Prévisualiser / Envoyer) -->
+<!-- CONTREPARTIES ACCORDÉES -->
+<div class="space-y-3">
+    <div>
+      <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+        Contreparties accordées au partenaire
+      </label>
+      <select
+        v-model="financialForms.facture_materiel.counterpart_pack"
+        @change="onSelectCounterpartPack('facture_materiel')"
+        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none focus:border-emerald-600"
+      >
+        <option
+          v-for="opt in counterpartOptions"
+          :key="opt.id"
+          :value="opt.id"
+        >
+          {{ opt.label }}
+        </option>
+      </select>
+    </div>
+
+    <div
+      v-if="financialForms.facture_materiel.counterpart_pack !== 'autre'"
+      class="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-slate-700 whitespace-pre-line leading-relaxed"
+    >
+      <div class="text-[10px] font-black uppercase text-emerald-800 mb-1">
+        Détail qui apparaîtra dans le tableau de la facture :
+      </div>
+      {{ getResolvedCounterpartsText(financialForms.facture_materiel) }}
+    </div>
+
+    <div v-else>
+      <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+        Rédiger la contrepartie personnalisée *
+      </label>
+      <textarea
+        v-model="financialForms.facture_materiel.custom_counterpart"
+        rows="3"
+        placeholder="Décrivez précisément les contreparties convenues avec le partenaire..."
+        class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none focus:border-emerald-600"
+      ></textarea>
+    </div>
+  </div>
+  <div class="p-3.5 rounded-xl bg-slate-100 border border-slate-200 text-[11px] text-slate-600 space-y-1">
+  <div class="font-black uppercase text-slate-700 text-[10px] flex items-center gap-1.5">
+    <i class="fa-solid fa-scale-balanced text-emerald-700"></i>
+    <span>Mentions légales & bancaires intégrées automatiquement sur la facture :</span>
+  </div>
+  <p>• <strong>Émetteur :</strong> {{ ASSO_LEGAL_INFO.name }} — {{ ASSO_LEGAL_INFO.address }} (SIRET : {{ ASSO_LEGAL_INFO.siret }} | RNA : {{ ASSO_LEGAL_INFO.rna }} | APE : {{ ASSO_LEGAL_INFO.ape }})</p>
+  <p>• <strong>Fiscalité :</strong> TVA non applicable, article 293 B du CGI.</p>
+  <p>• <strong>Règlement :</strong> Virement bancaire (IBAN : <span class="font-mono">{{ ASSO_LEGAL_INFO.iban }}</span> — BIC : <span class="font-mono">{{ ASSO_LEGAL_INFO.bic }}</span>), pénalités légales et indemnité forfaitaire de 40 €.</p>
+</div>
+  <!-- BOUTONS PRÉVISUALISER / ENVOYER -->
+  <div class="flex justify-end gap-2.5 pt-2">
+    <button type="button" @click="openPreviewBeforeSubmit('facture_materiel')" class="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold text-xs rounded-xl cursor-pointer">
+      <i class="fa-regular fa-eye mr-1"></i> Prévisualiser la facture
+    </button>
+    <button type="button" @click="submitFinancialDocumentForValidation('facture_materiel')" :disabled="savingFinancialDoc" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer">
+      <i class="fa-solid fa-paper-plane mr-1"></i> {{ isDirection ? 'Valider & Signer' : 'Envoyer pour signature' }}
+    </button>
   </div>
 </div>
-      <!-- ================= VUE FAQ ================= -->
-      <div v-if="currentTab === 'faq' && canAccessTab('faq')" class="space-y-4">
-        <div class="flex justify-between items-center">
-          <p class="text-xs text-slate-500">Gérez les questions fréquentes affichées sur la page d'accueil.</p>
-          <button 
-            @click="openManualFaqModal" 
-            class="px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5"
-          >
-            <i class="fa-solid fa-plus"></i>
-            <span>Nouvelle question</span>
+          <!-- LISTE DES DOCUMENTS ENREGISTRÉS & VALIDATION PRÉSIDENCE -->
+          <div class="space-y-3 pt-2">
+            <h3 class="text-sm font-black uppercase tracking-wider text-slate-700">
+              Suivi des documents générés ({{ financialDocuments.length }})
+            </h3>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold uppercase text-slate-500">
+                    <th class="p-3">N° Document</th>
+                    <th class="p-3">Type</th>
+                    <th class="p-3">Partenaire / Donateur</th>
+                    <th class="p-3">Montant</th>
+                    <th class="p-3">Statut Signature</th>
+                    <th class="p-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  <tr v-for="doc in financialDocuments" :key="doc.id" class="hover:bg-slate-50">
+                    <td class="p-3 font-mono font-black text-slate-900">{{ doc.doc_number }}</td>
+                    <td class="p-3">
+                      <span :class="[docSectionConfigs.find(c => c.id === doc.doc_type)?.badge, 'px-2 py-0.5 rounded border text-[10px] font-bold']">
+                        {{ docSectionConfigs.find(c => c.id === doc.doc_type)?.title }}
+                      </span>
+                    </td>
+                    <td class="p-3 font-bold text-slate-800">{{ doc.partner_name }}</td>
+                    <td class="p-3 font-mono font-bold text-emerald-800">{{ Number(doc.amount || 0).toFixed(2) }} €</td>
+                    <td class="p-3">
+                      <span v-if="doc.status === 'valide'" class="px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-black inline-flex items-center gap-1">
+                        <i class="fa-solid fa-signature"></i>
+                        <span>Validé & Signé ({{ doc.validated_by }})</span>
+                      </span>
+                      <span v-else class="px-2.5 py-1 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
+                        <i class="fa-regular fa-clock"></i>
+                        <span>En attente signature Président</span>
+                      </span>
+                    </td>
+                    <td class="p-3 text-right whitespace-nowrap">
+                      <div class="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          @click="previewFinancialDoc = doc"
+                          class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] cursor-pointer"
+                        >
+                          Aperçu
+                        </button>
+
+                        <button
+                          v-if="isDirection && doc.status !== 'valide'"
+                          type="button"
+                          @click="validateAndSignFinancialDoc(doc)"
+                          class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] cursor-pointer"
+                        >
+                          <i class="fa-solid fa-pen-nib mr-1"></i> Valider & Signer
+                        </button>
+
+                        <button
+                          v-if="doc.status === 'valide'"
+                          type="button"
+                          @click="downloadSignedPdf(doc)"
+                          class="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px] cursor-pointer"
+                        >
+                          <i class="fa-solid fa-file-pdf mr-1"></i> Télécharger PDF
+                        </button>
+
+                        <button
+                          type="button"
+                          @click="deleteFinancialDoc(doc.id)"
+                          class="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                          title="Supprimer"
+                        >
+                          <i class="fa-solid fa-trash text-xs"></i>
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr v-if="financialDocuments.length === 0">
+                    <td colspan="6" class="p-8 text-center text-slate-400 italic text-xs">Aucun document généré pour le moment.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= VUE CAGNOTTE ================= -->
+      <div v-if="currentTab === 'cagnotte' && canAccessTab('cagnotte')" class="max-w-lg mx-auto bg-white rounded-2xl border border-slate-200 p-8 shadow-xs">
+        <div class="text-center mb-6">
+          <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center mx-auto text-xl mb-3">
+            <i class="fa-solid fa-hand-holding-dollar"></i>
+          </div>
+          <h3 class="font-extrabold text-slate-900 text-lg">Barre de collecte & Participants</h3>
+          <p class="text-xs text-slate-500 mt-1">Actualisez le montant total récolté et le nombre total d'inscrits sur le site.</p>
+        </div>
+
+        <form @submit.prevent="handleSaveFundraising" class="space-y-4">
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Montant récolté (€)</label>
+            <input v-model="fundraisingCurrent" type="number" step="0.01" class="w-full px-4 py-3 rounded-xl border border-slate-300 font-mono font-bold text-lg text-emerald-700" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Objectif financier (€)</label>
+            <input v-model="fundraisingGoal" type="number" step="1" class="w-full px-4 py-3 rounded-xl border border-slate-300 font-mono text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Nombre de participants inscrits</label>
+            <input v-model="fundraisingParticipants" type="number" step="1" min="0" class="w-full px-4 py-3 rounded-xl border border-slate-300 font-mono font-bold text-lg text-slate-900" />
+          </div>
+          <button type="submit" :disabled="updatingFundraising" class="w-full py-3.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-sm transition cursor-pointer shadow-sm">
+            {{ updatingFundraising ? 'Enregistrement...' : 'Mettre à jour en direct' }}
           </button>
-        </div>
-
-        <div class="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-xs">
-          <div v-for="item in faqs" :key="item.id" class="p-5 flex items-start justify-between gap-4">
-            <div class="space-y-1.5">
-              <h4 class="font-bold text-slate-900 text-sm flex items-center gap-2">
-                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                {{ item.question }}
-              </h4>
-              <p class="text-xs text-slate-600 leading-relaxed pl-4">{{ item.reponse }}</p>
-            </div>
-            <button @click="deleteFaq(item.id)" class="text-slate-400 hover:text-rose-600 p-2 text-sm transition cursor-pointer">
-              <i class="fa-solid fa-trash"></i>
-            </button>
-          </div>
-          <div v-if="faqs.length === 0" class="p-8 text-center text-slate-400 text-xs">
-            La FAQ est vide.
-          </div>
-        </div>
-      </div>
-
-    </div>
-  </div>
-<!-- MODALE APERÇU VISUEL DOCUMENT FINANCIER -->
-<div v-if="previewFinancialDoc" @click.self="previewFinancialDoc = null" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-3xl w-full shadow-2xl relative flex flex-col max-h-[92vh] overflow-hidden">
-      
-      <!-- Barre supérieure de la fenêtre d'aperçu -->
-      <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5">
-          <i class="fa-regular fa-file-pdf text-emerald-400"></i>
-          <span class="font-mono font-black text-xs">{{ previewFinancialDoc.doc_number }}.pdf</span>
-          <span
-            v-if="previewFinancialDoc.status === 'valide'"
-            class="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold"
-          >
-            Signé
-          </span>
-          <span
-            v-else
-            class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 text-[10px] font-bold"
-          >
-            Aperçu avant validation
-          </span>
-        </div>
-        <button @click="previewFinancialDoc = null" class="text-slate-300 hover:text-white cursor-pointer">
-          <i class="fa-solid fa-xmark text-lg"></i>
-        </button>
-      </div>
-
-      <!-- Corps du document (feuille A4 défilante) -->
-      <div class="p-6 sm:p-8 overflow-y-auto space-y-6 flex-1 text-xs text-slate-800">
-        <!-- En-tête Association -->
-        <div class="border-b-2 border-emerald-700 pb-4 flex flex-col sm:flex-row sm:justify-between gap-4">
-          <div class="space-y-0.5">
-            <div class="font-black text-base text-[#07291b]">{{ ASSO_LEGAL_INFO.name }}</div>
-            <div class="text-slate-600">Association régie par la loi du 1er juillet 1901</div>
-            <div class="text-slate-600">Siège social : {{ ASSO_LEGAL_INFO.address }}</div>
-            <div class="text-slate-700 font-mono text-[11px] pt-1">
-              RNA : {{ ASSO_LEGAL_INFO.rna }} • SIREN : {{ ASSO_LEGAL_INFO.siren }} • SIRET : {{ ASSO_LEGAL_INFO.siret }} • APE : {{ ASSO_LEGAL_INFO.ape }}
-            </div>
-            <div class="text-slate-500 text-[11px]">{{ ASSO_LEGAL_INFO.email }} • {{ ASSO_LEGAL_INFO.website }}</div>
-          </div>
-
-          <div class="sm:text-right space-y-1 flex-shrink-0">
-            <div class="text-sm font-black uppercase text-emerald-800">
-              {{ previewFinancialDoc.doc_type === 'facture_sponsoring'
-                ? 'FACTURE'
-                : previewFinancialDoc.doc_type === 'attestation_don'
-                  ? 'ATTESTATION DE DON'
-                  : 'FACTURE DOTATION' }}
-            </div>
-            <div class="font-mono font-black text-slate-900">N° {{ previewFinancialDoc.doc_number }}</div>
-            <div class="text-slate-500">Émise le : {{ new Date(`${previewFinancialDoc.issue_date}T00:00:00`).toLocaleDateString('fr-FR') }}</div>
-            <div class="text-slate-500">Événement : {{ ASSO_LEGAL_INFO.eventLabel }}</div>
-          </div>
-        </div>
-
-        <!-- Encadré Destinataire / Donateur -->
-        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
-          <div class="font-black uppercase text-[10px] text-slate-500">
-            {{ previewFinancialDoc.doc_type === 'attestation_don' ? 'Identité du donateur' : 'Destinataire / Partenaire' }}
-          </div>
-          <div class="text-sm font-black text-slate-900">
-            {{ previewFinancialDoc.partner_name }}
-            <span v-if="previewFinancialDoc.doc_type === 'attestation_don' && previewFinancialDoc.partner_type" class="text-xs font-normal text-slate-500">
-              ({{ previewFinancialDoc.partner_type }})
-            </span>
-          </div>
-          <div v-if="previewFinancialDoc.contact_name" class="text-slate-700">
-            À l'attention de : <strong>{{ previewFinancialDoc.contact_name }}</strong>
-            <span v-if="previewFinancialDoc.contact_role"> — {{ previewFinancialDoc.contact_role }}</span>
-          </div>
-          <div v-if="previewFinancialDoc.partner_address" class="text-slate-600">{{ previewFinancialDoc.partner_address }}</div>
-          <div v-if="previewFinancialDoc.partner_siret" class="font-mono text-slate-600">SIRET / TVA : {{ previewFinancialDoc.partner_siret }}</div>
-          <div v-if="previewFinancialDoc.partner_contact_info" class="text-slate-600">{{ previewFinancialDoc.partner_contact_info }}</div>
-        </div>
-
-        <!-- Détail financier selon le modèle -->
-        <div class="rounded-2xl border border-slate-200 overflow-hidden">
-          <div class="bg-emerald-800 text-white px-4 py-2.5 font-bold flex justify-between">
-            <span>Désignation</span>
-            <span>Montant</span>
-          </div>
-
-          <div class="p-4 space-y-3 bg-white">
-            <div class="flex items-start justify-between gap-4">
-              <div class="space-y-1">
-                <div class="font-black text-slate-900">
-                  {{ previewFinancialDoc.doc_type === 'facture_sponsoring'
-                    ? 'Prestation de partenariat publicitaire (Sponsoring)'
-                    : previewFinancialDoc.doc_type === 'attestation_don'
-                      ? 'Don manuel désintéressé (Hors réduction d’impôt)'
-                      : 'Prestation de visibilité & communication (Échange marchandise)' }}
-                </div>
-                <p class="text-slate-600 leading-relaxed">
-                  {{ previewFinancialDoc.doc_type === 'facture_sponsoring'
-                    ? 'Présence du logo sur pasdoubli.fr, supports officiels et village solidaire le dimanche 23 mai 2027 à Athée-sur-Cher (au profit de France Alzheimer 37).'
-                    : previewFinancialDoc.doc_type === 'attestation_don'
-                      ? `Versement effectué le ${new Date(`${previewFinancialDoc.issue_date}T00:00:00`).toLocaleDateString('fr-FR')} par ${previewFinancialDoc.payment_mode || 'Virement bancaire'} au profit de l'événement « Pas d'Oubli ».`
-                      : `Compensation par fourniture en nature : ${previewFinancialDoc.material_details || 'Dotation matériel'}.` }}
-                </p>
-              </div>
-              <div class="font-mono font-black text-sm text-emerald-800 whitespace-nowrap">
-                {{ Number(previewFinancialDoc.amount || 0).toFixed(2) }} €
-              </div>
-            </div>
-
-            <div v-if="previewFinancialDoc.doc_type === 'facture_materiel'" class="flex items-center justify-between pt-2 border-t border-slate-100 text-slate-600">
-              <span>Compensation par dotation matériel en nature</span>
-              <span class="font-mono font-bold">- {{ Number(previewFinancialDoc.amount || 0).toFixed(2) }} €</span>
-            </div>
-
-            <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between font-black text-emerald-950">
-              <span>
-                {{ previewFinancialDoc.doc_type === 'facture_materiel'
-                  ? 'SOLDE FINANCIER À RÉGLER PAR LE PARTENAIRE'
-                  : previewFinancialDoc.doc_type === 'attestation_don'
-                    ? 'TOTAL DU VERSEMENT REÇU'
-                    : 'TOTAL NET À PAYER' }}
-              </span>
-              <span class="font-mono text-sm">
-                {{ previewFinancialDoc.doc_type === 'facture_materiel' ? '0,00 €' : `${Number(previewFinancialDoc.amount || 0).toFixed(2)} €` }}
-              </span>
-            </div>
-            <p
-  v-if="previewFinancialDoc.doc_type !== 'attestation_don' && getResolvedCounterpartsText(previewFinancialDoc)"
-  class="text-slate-600 whitespace-pre-line leading-relaxed pt-1"
->
-  {{ getResolvedCounterpartsText(previewFinancialDoc) }}
-</p>
-            <p v-if="previewFinancialDoc.amount_words" class="text-[11px] text-slate-600">
-              Somme en toutes lettres : <strong>{{ previewFinancialDoc.amount_words }}</strong>
-            </p>
-          </div>
-        </div>
-
-        <!-- Mentions légales + Bloc Signature -->
-        <div class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end pt-2">
-          <div class="sm:col-span-7 text-[11px] text-slate-500 space-y-1 leading-relaxed">
-            <p><strong>TVA non applicable :</strong> Association régie par la loi du 1er juillet 1901, non assujettie à la TVA (art. 293 B du CGI).</p>
-            <p v-if="previewFinancialDoc.doc_type === 'attestation_don'">
-              Ce reçu ne constitue pas un reçu fiscal Cerfa n° 11580 et n'ouvre pas droit aux réductions d'impôt (art. 200 et 238 bis du CGI).
-            </p>
-            <p v-else-if="previewFinancialDoc.doc_type === 'facture_sponsoring'">
-              Dépense déductible au titre des frais de parrainage / publicité (art. 39-1-7° du CGI).
-            </p>
-          </div>
-
-          <div class="sm:col-span-5 p-4 rounded-2xl border border-slate-200 bg-slate-50 text-center space-y-1.5">
-            <div class="font-bold text-slate-800">Pour l'Association Pas d'Oubli</div>
-            <div class="text-[11px] text-slate-600">{{ previewFinancialDoc.validated_by || 'Thomas Rodrigues — Président' }}</div>
-            <img
-              v-if="previewFinancialDoc.status === 'valide'"
-              src="/signature-presidence.png"
-              alt="Signature Présidence"
-              class="h-14 mx-auto object-contain"
-            />
-            <div v-else class="py-2.5 px-2 text-[10px] italic text-amber-800 bg-amber-50 rounded-xl border border-amber-200">
-              Signature apposée après validation par le Président ou la Vice-Présidente
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Pied de modale d'aperçu (à l'intérieur de la boîte blanche) -->
-      <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5 flex-wrap">
-        <button
-          type="button"
-          @click="previewFinancialDoc = null"
-          class="px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 font-bold text-xs hover:bg-slate-100 cursor-pointer"
-        >
-          Fermer
-        </button>
-
-        <button
-          v-if="previewFinancialDoc.status === 'aperçu'"
-          type="button"
-          @click="submitFinancialDocumentForValidation(previewFinancialDoc.doc_type)"
-          :disabled="savingFinancialDoc"
-          class="px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer"
-        >
-          {{ isDirection ? 'Valider et signer maintenant' : 'Confirmer et envoyer à la Présidence' }}
-        </button>
-
-        <button
-          v-else-if="isDirection && previewFinancialDoc.status !== 'valide'"
-          type="button"
-          @click="validateAndSignFinancialDoc(previewFinancialDoc)"
-          class="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer"
-        >
-          <i class="fa-solid fa-pen-nib mr-1"></i>Valider & Apposer ma signature
-        </button>
-
-        <button
-          v-else-if="previewFinancialDoc.status === 'valide'"
-          type="button"
-          @click="downloadSignedPdf(previewFinancialDoc)"
-          class="px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer"
-        >
-          <i class="fa-solid fa-file-pdf mr-1"></i>Télécharger {{ previewFinancialDoc.doc_number }}.pdf
-        </button>
+        </form>
       </div>
     </div>
-  </div>
-  <!-- MODALE SUIVI DISCUSSION BESOIN MATÉRIEL -->
-  <div v-if="showMaterialDiscussionModal" @click.self="showMaterialDiscussionModal = false" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl relative flex flex-col max-h-[88vh]">
-      <button @click="showMaterialDiscussionModal = false" class="absolute top-5 right-5 text-slate-400 hover:text-slate-600 cursor-pointer">
-        <i class="fa-solid fa-xmark text-lg"></i>
-      </button>
 
-      <div class="border-b border-slate-100 pb-3 mb-4 pr-8">
-        <div class="flex items-center gap-2 flex-wrap">
-          <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-            Suivi {{ activeDiscussionChannel === 'logistique' ? 'Logistique' : 'Trésorerie' }}
+    <!-- ================= MODALE PRÉVISUALISATION DOCUMENT FINANCIER (FIDÈLE AU MODÈLE) ================= -->
+    <div v-if="previewFinancialDoc" @click.self="previewFinancialDoc = null" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white rounded-2xl max-w-3xl w-full p-6 sm:p-8 shadow-2xl max-h-[92vh] overflow-y-auto space-y-5">
+        <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+          <span class="text-xs font-black uppercase tracking-wider text-emerald-800">
+            Aperçu officiel — {{ previewFinancialDoc.doc_number }}
           </span>
-          <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-            Pôle {{ discussionTargetItem?.pole }} • Direction
-          </span>
-        </div>
-        <h3 class="text-lg font-black text-slate-900 mt-1.5">
-          {{ discussionTargetItem?.article }} <span class="text-emerald-700 font-mono text-sm">(x{{ discussionTargetItem?.quantite }})</span>
-        </h3>
-      </div>
-
-      <!-- Historique complet des échanges -->
-      <div class="flex-1 overflow-y-auto space-y-2.5 pr-1 mb-4 min-h-[220px] bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80">
-        <div
-          v-for="msg in currentThreadMessages"
-          :key="msg.id"
-          class="p-3 rounded-xl bg-white border border-slate-200 shadow-2xs space-y-1"
-        >
-          <div class="flex items-center justify-between gap-2 text-[11px]">
-            <span class="font-black text-emerald-800">{{ msg.sender_label }}</span>
-            <span class="text-[10px] text-slate-400">
-              {{ new Date(msg.created_at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }}
-            </span>
-          </div>
-          <p class="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">{{ msg.message }}</p>
-        </div>
-
-        <div v-if="currentThreadMessages.length === 0" class="text-center py-8 text-xs italic text-slate-400">
-          Aucun échange pour le moment.
-        </div>
-      </div>
-
-      <!-- Zone de réponse -->
-      <form @submit.prevent="sendDiscussionMessage" class="flex gap-2">
-        <input
-          v-model="newDiscussionMessage"
-          type="text"
-          required
-          placeholder="Écrire une réponse..."
-          class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
-        />
-        <button
-          type="submit"
-          :disabled="sendingDiscussionMessage"
-          class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer transition flex items-center gap-1.5"
-        >
-          <i v-if="sendingDiscussionMessage" class="fa-solid fa-circle-notch fa-spin"></i>
-          <span>Répondre</span>
-        </button>
-      </form>
-    </div>
-  </div>
-<!-- PANNEAU DE NOTIFICATIONS -->
-<div v-if="showNotificationsPanel" @click.self="showNotificationsPanel = false" class="fixed inset-0 z-50 bg-black/40 backdrop-blur-2xs flex justify-end">
-    <div class="bg-white w-full max-w-md h-full shadow-2xl p-6 flex flex-col justify-between overflow-y-auto">
-      <div class="space-y-4">
-        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-          <h3 class="text-base font-black text-slate-900 flex items-center gap-2">
-            <i class="fa-regular fa-bell text-emerald-700"></i>
-            <span>Notifications ({{ unreadNotificationsCount }} non lues)</span>
-          </h3>
-          <button @click="showNotificationsPanel = false" class="text-slate-400 hover:text-slate-700 cursor-pointer">
+          <button @click="previewFinancialDoc = null" class="text-slate-400 hover:text-slate-700 cursor-pointer">
             <i class="fa-solid fa-xmark text-lg"></i>
           </button>
         </div>
 
-        <div class="flex items-center justify-between gap-2 text-[11px]">
-          <button
-            type="button"
-            @click="requestBrowserNotificationPermission"
-            class="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer"
-          >
-            Activer alertes téléphone / PC
-          </button>
-          <button
-            v-if="unreadNotificationsCount > 0"
-            type="button"
-            @click="markAllNotificationsRead"
-            class="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
-          >
-            Tout marquer lu
-          </button>
+        <!-- FEUILLE DOCUMENT -->
+        <div class="p-6 sm:p-8 rounded-xl border border-slate-300 bg-white space-y-5 text-xs text-slate-800 shadow-inner">
+          <!-- En-tête Association (Gauche) + Client Sponsor (Droite) -->
+          <div class="flex flex-col sm:flex-row justify-between gap-6">
+            <div class="space-y-0.5 leading-relaxed">
+              <div class="font-black text-base text-green-700 tracking-tight">{{ ASSO_LEGAL_INFO.name }}</div>
+              <div class="text-slate-700">{{ ASSO_LEGAL_INFO.legalStatus }}</div>
+              <div class="italic text-slate-600">{{ ASSO_LEGAL_INFO.street }}</div>
+              <div class="italic text-slate-600 pb-1.5">{{ ASSO_LEGAL_INFO.city }}</div>
+              <div>SIRET : {{ ASSO_LEGAL_INFO.siret }}</div>
+              <div>SIREN : {{ ASSO_LEGAL_INFO.siren }}</div>
+              <div>RNA : {{ ASSO_LEGAL_INFO.rna }}</div>
+              <div>Code APE : {{ ASSO_LEGAL_INFO.ape }}</div>
+              <div>Contact : {{ ASSO_LEGAL_INFO.email }}</div>
+            </div>
+
+            <div class="sm:text-right sm:self-end space-y-0.5">
+              <div class="text-[11px] uppercase tracking-wider text-slate-600">
+                {{ previewFinancialDoc.doc_type === 'attestation_don' ? 'DONATEUR :' : 'CLIENT SPONSOR :' }}
+              </div>
+              <div class="font-black text-base text-green-700 uppercase">{{ previewFinancialDoc.partner_name }}</div>
+              <div v-if="previewFinancialDoc.contact_name" class="text-slate-700">
+                À l'attention de : {{ previewFinancialDoc.contact_name }} <span v-if="previewFinancialDoc.contact_role">({{ previewFinancialDoc.contact_role }})</span>
+              </div>
+              <div v-if="previewFinancialDoc.partner_address" class="text-slate-600">{{ previewFinancialDoc.partner_address }}</div>
+              <div v-if="previewFinancialDoc.partner_siret" class="font-mono text-[11px] text-slate-600">SIRET : {{ previewFinancialDoc.partner_siret }}</div>
+            </div>
+          </div>
+
+          <!-- CORPS FACTURE (SPONSORING OU MATÉRIEL) -->
+<!-- CORPS FACTURE (SPONSORING OU MATÉRIEL) -->
+<template v-if="previewFinancialDoc.doc_type === 'facture_sponsoring' || previewFinancialDoc.doc_type === 'facture_materiel'">
+  <!-- Titre encadré -->
+  <div class="border border-slate-500 py-2.5 text-center text-lg font-normal tracking-wide text-slate-900">
+    {{ previewFinancialDoc.doc_type === 'facture_materiel' ? 'FACTURE DE DOTATION' : 'FACTURE' }}
+  </div>
+
+  <!-- Bandeau vert clair métadonnées -->
+  <div class="bg-[#dcedc8] p-3 space-y-1 text-slate-900">
+    <div class="font-bold">n° {{ previewFinancialDoc.doc_number }}</div>
+    <div>Date d'émission : {{ formatDateFr(previewFinancialDoc.issue_date) }}</div>
+    <div>Date et lieu de la prestation / de l'événement : {{ previewFinancialDoc.event_date_location || '23/05/2027 — Athée-sur-Cher' }}</div>
+  </div>
+
+  <!-- Tableau prestation -->
+  <div class="border border-slate-300 overflow-hidden">
+    <div class="grid grid-cols-12 bg-[#2e7d11] text-white font-bold text-[11px]">
+      <div class="col-span-6 p-2.5">Dénomination de la prestation ou du produit fourni</div>
+      <div class="col-span-3 p-2.5 border-l border-white/20">Prix</div>
+      <div class="col-span-3 p-2.5 border-l border-white/20">Quantité</div>
+    </div>
+
+    <!-- Lignes si Facture Matériel -->
+    <template v-if="previewFinancialDoc.doc_type === 'facture_materiel' && previewFinancialDoc.items?.length">
+      <div
+        v-for="(item, i) in previewFinancialDoc.items"
+        :key="i"
+        class="grid grid-cols-12 border-t border-slate-200"
+      >
+        <div class="col-span-6 bg-[#55ac1c] text-white p-3 font-bold leading-relaxed">
+          {{ item.description }}
+        </div>
+        <div class="col-span-3 p-3 font-bold text-slate-900 border-r border-slate-200">
+          {{ Number(item.unit_price || 0).toFixed(2).replace('.', ',') }} €
+        </div>
+        <div class="col-span-3 p-3 font-bold text-slate-900">
+          {{ Number(item.quantity || 1) }}
+        </div>
+      </div>
+
+      <div v-if="getResolvedCounterpartsText(previewFinancialDoc)" class="grid grid-cols-12 border-t border-slate-200">
+        <div class="col-span-6 bg-[#55ac1c] text-white p-3 whitespace-pre-line font-semibold text-[11px]">
+          Contreparties accordées :
+          {{ getResolvedCounterpartsText(previewFinancialDoc) }}
+        </div>
+        <div class="col-span-3 p-3 font-bold text-slate-600 border-r border-slate-200">Inclus</div>
+        <div class="col-span-3 p-3 font-bold text-slate-600">1</div>
+      </div>
+    </template>
+
+    <!-- Ligne si Facture Sponsoring Financier -->
+    <template v-else>
+      <div class="grid grid-cols-12 border-t border-slate-200">
+        <div class="col-span-6 bg-[#55ac1c] text-white p-3 font-bold leading-relaxed whitespace-pre-line">
+          Prestation publicitaire (visibilité, logo sur maillot, stand, message promotionnel)
+          <template v-if="getResolvedCounterpartsText(previewFinancialDoc)">
+            {{ '\n\n' + getResolvedCounterpartsText(previewFinancialDoc) }}
+          </template>
+        </div>
+        <div class="col-span-3 p-3 font-bold text-slate-900 border-r border-slate-200">
+          {{ Number(previewFinancialDoc.unit_price ?? previewFinancialDoc.amount ?? 0).toFixed(2).replace('.', ',') }} €
+        </div>
+        <div class="col-span-3 p-3 font-bold text-slate-900">
+          {{ Number(previewFinancialDoc.quantity || 1) }}
+        </div>
+      </div>
+    </template>
+  </div>
+
+  <!-- Totaux & TVA -->
+  <div class="space-y-1 pt-1 text-slate-900">
+    <div class="font-bold">
+      Total HT :
+      {{
+        (previewFinancialDoc.doc_type === 'facture_materiel'
+          ? Number(previewFinancialDoc.amount || 0)
+          : (Number(previewFinancialDoc.unit_price ?? previewFinancialDoc.amount ?? 0) * (Number(previewFinancialDoc.quantity) || 1))
+        ).toFixed(2).replace('.', ',')
+      }} €
+    </div>
+    <div>
+      <strong>TVA :</strong>
+      <span class="italic"> non applicable car l'Association est soumise à l'application de l'article 293 B du CGI.</span>
+    </div>
+    <div class="font-bold">
+      <template v-if="previewFinancialDoc.doc_type === 'facture_materiel'">
+        Total TTC à payer : 0,00 € (Réglé par compensation en nature de {{ Number(previewFinancialDoc.amount || 0).toFixed(2).replace('.', ',') }} €)
+      </template>
+      <template v-else>
+        Total TTC à payer : {{ (Number(previewFinancialDoc.unit_price ?? previewFinancialDoc.amount ?? 0) * (Number(previewFinancialDoc.quantity) || 1)).toFixed(2).replace('.', ',') }} €
+      </template>
+    </div>
+  </div>
+
+  <!-- Conditions de paiement -->
+  <div class="space-y-1 pt-2 text-[11px] text-slate-800">
+    <div class="font-bold text-xs">Conditions de paiement :</div>
+    <ul class="list-disc pl-5 space-y-0.5">
+      <li><strong>Date limite de paiement :</strong> {{ formatDateFr(previewFinancialDoc.due_date || addDaysToDateStr(previewFinancialDoc.issue_date, 30)) }} (à 30 jours)</li>
+      <li><strong>Mode de règlement :</strong> Virement bancaire (IBAN : <span class="font-mono">{{ ASSO_LEGAL_INFO.iban }}</span> — BIC : <span class="font-mono">{{ ASSO_LEGAL_INFO.bic }}</span>)</li>
+      <li><strong>Pénalités de retard :</strong> En cas de retard de paiement, application d'une pénalité calculée au taux d'intérêt légal majoré, ainsi qu'une indemnité forfaitaire de 40 € pour frais de recouvrement.</li>
+    </ul>
+  </div>
+</template>
+
+          <!-- CORPS ATTESTATION DE DON -->
+          <template v-else>
+            <div class="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+              <div class="font-bold text-slate-900">Attestation de Don / Reçu — Réf. {{ previewFinancialDoc.doc_number }}</div>
+              <div>Date du versement : {{ formatDateFr(previewFinancialDoc.issue_date) }} — Mode : {{ previewFinancialDoc.payment_mode }}</div>
+              <div class="font-bold text-emerald-800">
+                Montant versé : {{ Number(previewFinancialDoc.amount || 0).toFixed(2).replace('.', ',') }} €
+                <span v-if="previewFinancialDoc.amount_words" class="font-normal">({{ previewFinancialDoc.amount_words }})</span>
+              </div>
+            </div>
+            <div class="text-[11px] text-slate-600 leading-relaxed">
+              Ce reçu tient lieu de pièce justificative comptable (hors dispositif Cerfa n° 11580, sans contrepartie publicitaire).
+            </div>
+          </template>
+
+          <!-- Signature Présidence -->
+          <div class="pt-4 border-t border-slate-200 flex justify-end">
+            <div class="text-right space-y-1">
+              <div class="font-bold">Fait à Athée-sur-Cher, le {{ formatDateFr(previewFinancialDoc.issue_date) }}</div>
+              <div>Pour l'Association Pas d'Oubli — {{ previewFinancialDoc.validated_by || 'Présidence' }}</div>
+              <img
+                v-if="previewFinancialDoc.status === 'valide'"
+                src="/signature-presidence.png"
+                alt="Signature Présidence"
+                class="h-14 ml-auto object-contain mt-1"
+              />
+              <div v-else class="text-[11px] italic text-amber-700 font-bold pt-2">
+                [En attente de la signature électronique du Président / Vice-Présidente]
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div class="space-y-2.5">
-          <div
-            v-for="notif in myNotifications"
-            :key="notif.id"
-            @click="markNotificationRead(notif)"
-            :class="notif.read ? 'bg-slate-50 border-slate-200 opacity-75' : 'bg-emerald-50/70 border-emerald-300'"
-            class="p-3.5 rounded-xl border cursor-pointer transition space-y-1"
+        <div class="flex justify-end gap-2">
+          <button
+            v-if="previewFinancialDoc.status === 'aperçu'"
+            type="button"
+            @click="submitFinancialDocumentForValidation(previewFinancialDoc.doc_type)"
+            class="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer"
           >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
-                Pour : {{ notif.target_pole }}
-              </span>
-              <span class="text-[10px] text-slate-400">
-                {{ new Date(notif.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) }}
-              </span>
-            </div>
-            <div class="text-xs font-extrabold text-slate-900">{{ notif.title }}</div>
-            <p class="text-xs text-slate-700 whitespace-pre-wrap">{{ notif.message }}</p>
-          </div>
-
-          <div v-if="myNotifications.length === 0" class="text-center py-8 text-xs italic text-slate-400">
-            Aucune notification pour le moment.
-          </div>
+            {{ isDirection ? 'Valider, signer et enregistrer' : 'Confirmer et envoyer pour signature' }}
+          </button>
+          <button
+            v-if="previewFinancialDoc.status === 'valide'"
+            type="button"
+            @click="downloadSignedPdf(previewFinancialDoc)"
+            class="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer"
+          >
+            <i class="fa-solid fa-file-pdf mr-1"></i> Télécharger le PDF signé
+          </button>
+          <button type="button" @click="previewFinancialDoc = null" class="px-4 py-2.5 bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer">
+            Fermer
+          </button>
         </div>
       </div>
     </div>
-  </div>
-  <!-- MODALE AJOUT / MODIFICATION VILLAGE SOLIDAIRE -->
-  <div v-if="showVillageModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-      <button @click="showVillageModal = false" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 cursor-pointer">
-        <i class="fa-solid fa-xmark text-lg"></i>
-      </button>
 
-      <h3 class="text-lg font-black text-slate-900 mb-4">
-        {{ editingVillageItem ? 'Modifier ce stand / activité' : 'Ajouter au Village Solidaire' }}
-      </h3>
-
-      <form @submit.prevent="saveVillageItem" class="space-y-4">
+    <!-- ================= PANNEAU LATÉRAL NOTIFICATIONS ================= -->
+    <div
+      v-if="showNotificationsPanel"
+      @click.self="showNotificationsPanel = false"
+      class="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex justify-end"
+    >
+      <div class="bg-white w-full max-w-md h-full shadow-2xl p-6 flex flex-col justify-between overflow-y-auto">
         <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Titre *</label>
-          <input v-model="villageForm.title" required type="text" placeholder="Ex. Stand France Alzheimer 37" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
-        </div>
-
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Emplacement dans la section</label>
-          <div class="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              @click="villageForm.layout_zone = 'left'"
-              :class="villageForm.layout_zone === 'left' ? 'bg-emerald-700 text-white font-bold border-emerald-700' : 'bg-slate-50 text-slate-700 border-slate-200'"
-              class="py-2 px-2 text-[11px] rounded-xl border transition cursor-pointer text-center"
-            >
-              Bandeau Gauche
-            </button>
-            <button
-              type="button"
-              @click="villageForm.layout_zone = 'right'"
-              :class="villageForm.layout_zone === 'right' ? 'bg-emerald-700 text-white font-bold border-emerald-700' : 'bg-slate-50 text-slate-700 border-slate-200'"
-              class="py-2 px-2 text-[11px] rounded-xl border transition cursor-pointer text-center"
-            >
-              Grille Droite
-            </button>
-            <button
-              type="button"
-              @click="villageForm.layout_zone = 'auto'"
-              :class="villageForm.layout_zone === 'auto' ? 'bg-emerald-700 text-white font-bold border-emerald-700' : 'bg-slate-50 text-slate-700 border-slate-200'"
-              class="py-2 px-2 text-[11px] rounded-xl border transition cursor-pointer text-center"
-            >
-              Automatique
-            </button>
-          </div>
-
-          <label v-if="villageForm.layout_zone === 'right'" class="flex items-center gap-2 mt-2 text-xs text-slate-700 cursor-pointer select-none">
-            <input type="checkbox" v-model="villageForm.is_wide" class="rounded text-emerald-600 focus:ring-emerald-500" />
-            <span>Étendre cette carte sur toute la largeur de la grille (2 colonnes)</span>
-          </label>
-        </div>
-
-        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-          <label class="block text-xs font-bold uppercase text-slate-700">Logo ou Image (optionnel)</label>
-          
-          <div class="flex items-center gap-3">
-            <div class="h-14 min-w-[56px] max-w-[110px] px-2 rounded-xl bg-white border border-slate-300 flex items-center justify-center overflow-hidden flex-shrink-0">
-              <img
-                v-if="villageForm.image_url"
-                :src="villageForm.image_url"
-                alt="Aperçu"
-                :class="villageForm.logo_fit === 'cover' ? 'w-14 h-14 object-cover' : 'max-h-12 max-w-full w-auto h-auto object-contain'"
-              />
-              <i v-else :class="['fa-solid', villageForm.icon, 'text-slate-400 text-lg']"></i>
+          <div class="flex items-center justify-between pb-4 mb-4 border-b border-slate-200">
+            <div>
+              <h3 class="text-base font-black text-slate-900 flex items-center gap-2">
+                <i class="fa-solid fa-bell text-emerald-700"></i>
+                <span>Notifications ({{ unreadNotificationsCount }} non lue(s))</span>
+              </h3>
+              <p class="text-[11px] text-slate-500">Alertes en temps réel pour votre pôle</p>
             </div>
-
-            <div class="flex-1 space-y-1.5">
-              <input
-                v-model="villageForm.image_url"
-                type="url"
-                placeholder="Coller le lien d'un logo (https://...)"
-                class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
-              />
-              <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer">
-                <i class="fa-solid fa-upload"></i>
-                <span>{{ uploadingVillageImg ? 'Importation...' : 'Importer un fichier logo (PNG, SVG, JPG)' }}</span>
-                <input type="file" accept="image/*" @change="handleVillageImageUpload" class="hidden" />
-              </label>
-            </div>
-
             <button
-              v-if="villageForm.image_url"
               type="button"
-              @click="villageForm.image_url = ''"
-              class="text-xs text-rose-600 hover:underline cursor-pointer"
-              title="Retirer le logo"
+              @click="showNotificationsPanel = false"
+              class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
             >
               <i class="fa-solid fa-xmark"></i>
             </button>
           </div>
 
-          <div v-if="villageForm.image_url" class="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200">
-            <div>
-              <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Proportions</label>
-              <select v-model="villageForm.logo_fit" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white">
-                <option value="original">Taille d'origine</option>
-                <option value="contain">Ajusté (non rogné)</option>
-                <option value="cover">Carré rogné</option>
-              </select>
+          <div class="flex items-center justify-between gap-2 mb-4 flex-wrap">
+            <button
+              type="button"
+              @click="requestBrowserNotificationPermission"
+              class="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold cursor-pointer transition"
+            >
+              <i class="fa-solid fa-desktop mr-1"></i> Activer alertes navigateur
+            </button>
+            <button
+              v-if="unreadNotificationsCount > 0"
+              type="button"
+              @click="markAllNotificationsRead"
+              class="text-[11px] font-bold text-slate-500 hover:text-emerald-700 cursor-pointer"
+            >
+              Tout marquer comme lu
+            </button>
+          </div>
+
+          <div class="space-y-2.5">
+            <div
+              v-for="n in myNotifications"
+              :key="n.id"
+              @click="markNotificationRead(n)"
+              :class="n.read ? 'bg-slate-50 border-slate-200 opacity-75' : 'bg-emerald-50/70 border-emerald-300 shadow-2xs'"
+              class="p-3.5 rounded-xl border cursor-pointer hover:bg-white transition space-y-1"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-black text-slate-900">{{ n.title }}</span>
+                <span v-if="!n.read" class="w-2 h-2 rounded-full bg-rose-600 flex-shrink-0"></span>
+              </div>
+              <p class="text-xs text-slate-700 leading-relaxed">{{ n.message }}</p>
+              <div class="text-[10px] text-slate-400">
+                {{ new Date(n.created_at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }}
+              </div>
             </div>
 
-            <div>
-              <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Taille max</label>
-              <select v-model="villageForm.logo_size" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white">
-                <option value="sm">Petit</option>
-                <option value="md">Moyen</option>
-                <option value="lg">Grand</option>
-                <option value="xl">Très grand</option>
-              </select>
-            </div>
-
-            <div>
-              <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Fond du logo</label>
-              <select v-model="villageForm.logo_bg" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white">
-                <option value="white">Cadre blanc</option>
-                <option value="transparent">Transparent</option>
-              </select>
+            <div v-if="myNotifications.length === 0" class="text-center py-12 text-xs text-slate-400 italic">
+              Aucune notification pour le moment.
             </div>
           </div>
         </div>
-
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Couleur du carré icône</label>
-            <select v-model="villageForm.color_theme" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white">
-              <option value="amber">Jaune / Ambre</option>
-              <option value="teal">Vert Menthe / Turquoise</option>
-              <option value="emerald">Vert Émeraude</option>
-              <option value="sky">Bleu Ciel</option>
-            </select>
-          </div>
-
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Icône (si pas de logo)</label>
-            <select v-model="villageForm.icon" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white">
-              <option v-for="ic in villageIconOptions" :key="ic.id" :value="ic.id">{{ ic.label }}</option>
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Description</label>
-          <textarea v-model="villageForm.description" rows="3" placeholder="Présentez brièvement l'activité ou le stand..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs"></textarea>
-        </div>
-
-        <button type="submit" class="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition cursor-pointer mt-2">
-          {{ editingVillageItem ? 'Enregistrer' : 'Ajouter au village' }}
-        </button>
-      </form>
-    </div>
-  </div>
-
-  <!-- MODALE AJOUT / MODIFICATION MOMENT PROGRAMME -->
-  <div v-if="showProgramModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl relative">
-      <button @click="showProgramModal = false" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 cursor-pointer">
-        <i class="fa-solid fa-xmark text-lg"></i>
-      </button>
-
-      <h3 class="text-lg font-black text-slate-900 mb-4">
-        {{ editingProgramItem ? 'Modifier ce moment' : 'Ajouter un moment au programme' }}
-      </h3>
-
-      <form @submit.prevent="saveProgramItem" class="space-y-3.5">
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Période</label>
-            <select v-model="programForm.periode" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white">
-              <option value="matin">Matinée</option>
-              <option value="aprem">Après-midi</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Horaire *</label>
-            <input v-model="programForm.time_label" required type="text" placeholder="Ex. 09h45 ou à définir" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-mono" />
-          </div>
-        </div>
-
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Badge / Tag (optionnel)</label>
-          <input v-model="programForm.tag" type="text" placeholder="Ex. Départ, Convivialité, Conférence..." class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs" />
-        </div>
-
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Titre du moment *</label>
-          <input v-model="programForm.title" required type="text" placeholder="Ex. Départ Course 10 km" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs" />
-        </div>
-
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Sous-titre court (optionnel)</label>
-          <input v-model="programForm.description" type="text" placeholder="Ex. Épreuve chronométrée" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs" />
-        </div>
-
-        <button type="submit" class="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition cursor-pointer mt-2">
-          {{ editingProgramItem ? 'Enregistrer' : 'Ajouter au programme' }}
-        </button>
-      </form>
-    </div>
-  </div>
-
-  <!-- MODALE : CHANGER DE COMPTE -->
-  <div v-if="showSwitchAccountModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl relative">
-      <button @click="showSwitchAccountModal = false" class="absolute top-5 right-5 text-slate-400 hover:text-slate-600 cursor-pointer text-lg">
-        <i class="fa-solid fa-xmark"></i>
-      </button>
-
-      <div class="text-center mb-6">
-        <div class="w-12 h-12 bg-emerald-100 text-emerald-800 rounded-2xl flex items-center justify-center mx-auto text-xl mb-2">
-          <i class="fa-solid fa-users-gear"></i>
-        </div>
-        <h3 class="text-xl font-black text-slate-900">Changer de Compte</h3>
-        <p class="text-xs text-slate-500 mt-1">Connectez-vous à un autre pôle ou à la direction.</p>
       </div>
-
-      <form @submit.prevent="handleLogin" class="space-y-4">
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Nouvel e-mail</label>
-          <input 
-            v-model="loginEmail" 
-            required 
-            type="email" 
-            placeholder="ex: logistique@pasdoubli.fr" 
-            class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:border-emerald-600 outline-none" 
-          />
-        </div>
-
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Mot de passe</label>
-          <input 
-            v-model="loginPassword" 
-            required 
-            type="password" 
-            placeholder="••••••••" 
-            class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:border-emerald-600 outline-none" 
-          />
-        </div>
-
-        <p v-if="loginError" class="text-xs text-rose-600 font-semibold text-center">{{ loginError }}</p>
-
-        <button 
-          type="submit" 
-          class="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-sm transition cursor-pointer shadow-md"
-        >
-          Valider le changement
-        </button>
-      </form>
     </div>
-  </div>
 
-  <!-- MODALE UNIFIÉE : POST-IT, DATE, ÉTAPES & COMMENTAIRES -->
-  <div v-if="showTaskModal" @click.self="showTaskModal = false" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-4xl w-full p-6 sm:p-7 shadow-2xl relative flex flex-col max-h-[92vh]">
-      <button @click="showTaskModal = false" class="absolute top-5 right-5 text-slate-400 hover:text-slate-600 cursor-pointer">
-        <i class="fa-solid fa-xmark text-lg"></i>
-      </button>
-
-      <div class="border-b border-slate-100 pb-3 mb-5 pr-8 flex items-center justify-between flex-wrap gap-2">
-        <div>
-          <span class="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded">
-            Pôle {{ selectedPole }}
-          </span>
-          <h3 class="text-xl font-black text-slate-900 mt-1.5">
-            {{ editingTask ? 'Fiche du Post-it' : 'Nouveau Post-it' }}
-          </h3>
+    <!-- ================= MODALE DISCUSSION BESOIN MATÉRIEL (LOGISTIQUE / TRÉSORERIE) ================= -->
+    <div
+      v-if="showMaterialDiscussionModal && discussionTargetItem"
+      @click.self="showMaterialDiscussionModal = false"
+      class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+    >
+      <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+        <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <span class="text-[10px] font-black uppercase tracking-wider text-emerald-700">
+              Suivi de discussion — Pôle {{ discussionTargetItem.pole }}
+            </span>
+            <h3 class="text-base font-black text-slate-900">
+              {{ discussionTargetItem.article }} (x{{ discussionTargetItem.quantite }})
+            </h3>
+          </div>
+          <button
+            type="button"
+            @click="showMaterialDiscussionModal = false"
+            class="text-slate-400 hover:text-slate-700 cursor-pointer"
+          >
+            <i class="fa-solid fa-xmark text-lg"></i>
+          </button>
         </div>
 
-        <button
-          v-if="editingTask"
-          type="button"
-          @click="deleteTask(editingTask.id)"
-          class="text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-xl transition cursor-pointer flex items-center gap-1.5"
-        >
-          <i class="fa-solid fa-trash text-[11px]"></i>
-          <span>Supprimer le post-it</span>
-        </button>
-      </div>
+        <div class="flex gap-2">
+          <button
+            v-if="canAccessDiscussionChannel(discussionTargetItem, 'logistique')"
+            type="button"
+            @click="activeDiscussionChannel = 'logistique'"
+            :class="activeDiscussionChannel === 'logistique' ? 'bg-emerald-700 text-white font-bold' : 'bg-slate-100 text-slate-600 font-semibold'"
+            class="flex-1 py-2 px-3 rounded-xl text-xs transition cursor-pointer"
+          >
+            Fil Logistique ({{ getThreadForRequest(discussionTargetItem.id, 'logistique').length }})
+          </button>
+          <button
+            v-if="canAccessDiscussionChannel(discussionTargetItem, 'tresorerie')"
+            type="button"
+            @click="activeDiscussionChannel = 'tresorerie'"
+            :class="activeDiscussionChannel === 'tresorerie' ? 'bg-amber-600 text-white font-bold' : 'bg-slate-100 text-slate-600 font-semibold'"
+            class="flex-1 py-2 px-3 rounded-xl text-xs transition cursor-pointer"
+          >
+            Fil Trésorerie ({{ getThreadForRequest(discussionTargetItem.id, 'tresorerie').length }})
+          </button>
+        </div>
 
-      <!-- Contenu sur 2 colonnes : Infos à gauche | Étapes & Commentaires à droite -->
-      <div class="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-6 pr-1">
-        
-        <!-- COLONNE GAUCHE : Titre, Description, Responsable, Date, Colonne, Couleur -->
-        <div class="lg:col-span-6 space-y-3.5">
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 max-h-64 overflow-y-auto space-y-2.5">
+          <div
+            v-for="msg in currentThreadMessages"
+            :key="msg.id"
+            class="p-3 rounded-xl bg-white border border-slate-200/80 shadow-2xs space-y-1"
+          >
+            <div class="flex items-center justify-between text-[10px]">
+              <span class="font-black text-emerald-800">{{ msg.sender_label }}</span>
+              <span class="text-slate-400">
+                {{ new Date(msg.created_at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }}
+              </span>
+            </div>
+            <p class="text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">{{ msg.message }}</p>
+          </div>
+
+          <div v-if="currentThreadMessages.length === 0" class="text-center py-8 text-xs text-slate-400 italic">
+            Aucun message dans ce fil pour l'instant. Écrivez ci-dessous pour démarrer l'échange.
+          </div>
+        </div>
+
+        <form @submit.prevent="sendDiscussionMessage" class="flex gap-2">
+          <input
+            v-model="newDiscussionMessage"
+            type="text"
+            placeholder="Répondre au commentaire..."
+            class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
+          />
+          <button
+            type="submit"
+            :disabled="sendingDiscussionMessage || !newDiscussionMessage.trim()"
+            class="px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer transition disabled:opacity-50"
+          >
+            Envoyer
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- ================= MODALE MODIFICATION D'UNE PHOTO (DOSSARDS & LÉGENDE) ================= -->
+    <div v-if="editingPhoto" @click.self="editingPhoto = null" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+        <div class="flex justify-between items-center border-b border-slate-100 pb-3">
+          <h3 class="text-base font-black text-slate-900">Dossards & Infos de la photo</h3>
+          <button @click="editingPhoto = null" class="text-slate-400 hover:text-slate-700 cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+
+        <div class="h-44 rounded-xl overflow-hidden bg-slate-100 border border-slate-200">
+          <img :src="editingPhoto.image_url" class="w-full h-full object-contain" />
+        </div>
+
+        <form @submit.prevent="saveEditedPhoto" class="space-y-3">
           <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Titre de l'action *</label>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Numéros de dossards visibles</label>
             <input
-              v-model="taskForm.titre"
-              required
+              v-model="editPhotoForm.bibsText"
               type="text"
-              placeholder="Ex. Relancer la mairie pour le tracé"
-              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold outline-none focus:border-emerald-600"
+              placeholder="Ex: 12, 48, 302"
+              class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-mono outline-none focus:border-emerald-600"
+            />
+            <p class="text-[10px] text-slate-400 mt-1">Séparez les numéros par une virgule ou un espace.</p>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Catégorie</label>
+            <select v-model="editPhotoForm.category" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+              <option v-for="cat in photoCategories" :key="cat.id" :value="cat.id">{{ cat.label }}</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Légende</label>
+            <input
+              v-model="editPhotoForm.caption"
+              type="text"
+              placeholder="Ex: Arrivée 6 km..."
+              class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
             />
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">En charge</label>
-              <input
-                v-model="taskForm.assigne_a"
-                type="text"
-                placeholder="Ex. Thomas, Lucie..."
-                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
-              />
-            </div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" @click="editingPhoto = null" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold text-xs rounded-xl cursor-pointer">Annuler</button>
+            <button type="submit" class="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer">Enregistrer</button>
+          </div>
+        </form>
+      </div>
+    </div>
 
-            <div>
-              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Date / Échéance</label>
-              <input
-                v-model="taskForm.due_date"
-                type="date"
-                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono outline-none focus:border-emerald-600 bg-white"
-              />
-            </div>
+    <!-- ================= MODALE AJOUT / MODIFICATION VILLAGE SOLIDAIRE ================= -->
+    <div v-if="showVillageModal" @click.self="showVillageModal = false" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div class="flex justify-between items-center border-b border-slate-100 pb-3 mb-4">
+          <h3 class="text-base font-black text-slate-900">
+            {{ editingVillageItem ? 'Modifier le stand / activité' : 'Ajouter au Village Solidaire' }}
+          </h3>
+          <button @click="showVillageModal = false" class="text-slate-400 hover:text-slate-700 cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+
+        <form @submit.prevent="saveVillageItem" class="space-y-4">
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Nom du stand ou de l'animation *</label>
+            <input v-model="villageForm.title" required type="text" placeholder="Ex: Stand France Alzheimer 37" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" />
           </div>
 
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Colonne</label>
-            <select v-model="taskForm.status" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold outline-none focus:border-emerald-600 bg-white">
-              <option v-for="c in columns" :key="c.id" :value="c.id">{{ c.label }}</option>
-            </select>
-          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <div>
+              <label class="block text-[10px] font-black uppercase text-slate-600 mb-1">Zone d'emplacement</label>
+              <select v-model="villageForm.layout_zone" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                <option value="auto">Automatique (1ère carte à gauche, reste à droite)</option>
+                <option value="left">Bandeau de présentation (Gauche)</option>
+                <option value="right">Grille des cartes (Droite)</option>
+              </select>
+            </div>
 
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1.5">Couleur du contour</label>
-            <div class="flex items-center gap-2 flex-wrap">
-              <button
-                v-for="color in postItColorOptions"
-                :key="color.id"
-                type="button"
-                @click="taskForm.border_color = color.id"
-                :class="[
-                  color.colorClass,
-                  taskForm.border_color === color.id ? 'ring-2 ring-emerald-600 ring-offset-2 scale-110' : 'opacity-70 hover:opacity-100',
-                  'w-7 h-7 rounded-full border-2 transition transform cursor-pointer'
-                ]"
-                :title="color.label"
-              ></button>
+            <div class="flex items-center pt-4 sm:pt-5">
+              <label class="inline-flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
+                <input v-model="villageForm.is_wide" type="checkbox" class="rounded text-emerald-600 w-4 h-4" />
+                <span>Carte large (2 colonnes dans la grille)</span>
+              </label>
             </div>
           </div>
 
           <div>
             <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Description</label>
-            <textarea
-              v-model="taskForm.description"
-              rows="4"
-              placeholder="Détails du sujet..."
-              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs leading-relaxed outline-none focus:border-emerald-600"
-            ></textarea>
+            <textarea v-model="villageForm.description" rows="3" placeholder="Détails de l'animation ou du stand..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"></textarea>
           </div>
-        </div>
 
-        <!-- COLONNE DROITE : Étapes & Commentaires modifiables/supprimables -->
-        <div class="lg:col-span-6 space-y-5 lg:border-l lg:border-slate-100 lg:pl-6">
-          
-          <!-- Section Étapes -->
-          <div>
-            <h4 class="text-xs font-black uppercase text-slate-700 tracking-wider flex items-center gap-1.5 mb-2">
-              <i class="fa-solid fa-list-check text-emerald-600"></i>
-              <span>Étapes ({{ activeModalSteps.filter(s => s.completed).length }}/{{ activeModalSteps.length }})</span>
-            </h4>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Icône (si pas d'image)</label>
+              <select v-model="villageForm.icon" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                <option v-for="ic in villageIconOptions" :key="ic.id" :value="ic.id">{{ ic.label }}</option>
+              </select>
+            </div>
 
-            <div class="flex gap-2 mb-2.5">
-              <input 
-                v-model="newStepTitle" 
-                @keyup.enter.prevent="addStep"
-                type="text" 
-                placeholder="Ajouter une étape..." 
-                class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
-              />
-              <button 
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Couleur de badge</label>
+              <select v-model="villageForm.color_theme" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                <option value="amber">Or / Ambre</option>
+                <option value="emerald">Vert Émeraude</option>
+                <option value="rose">Rose / Santé</option>
+                <option value="sky">Bleu Ciel</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+            <label class="block text-xs font-bold uppercase text-slate-600">Logo / Image (optionnel — remplace l'icône)</label>
+
+            <div class="flex items-center gap-3">
+              <label class="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl cursor-pointer transition flex items-center gap-1.5 shadow-2xs">
+                <i class="fa-solid fa-upload"></i>
+                <span>{{ uploadingVillageImg ? 'Importation...' : 'Importer un fichier' }}</span>
+                <input type="file" accept="image/*" @change="handleVillageImageUpload" class="hidden" />
+              </label>
+
+              <button
+                v-if="villageForm.image_url"
                 type="button"
-                @click="addStep" 
-                class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition cursor-pointer"
+                @click="villageForm.image_url = ''"
+                class="text-xs text-rose-600 font-bold hover:underline cursor-pointer"
               >
-                Ajouter
+                Retirer le logo
               </button>
             </div>
 
-            <div class="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-              <div 
-                v-for="st in activeModalSteps" 
-                :key="st.id" 
-                class="flex items-center justify-between p-2 rounded-xl border transition group"
-                :class="st.completed ? 'bg-slate-50 border-slate-200 text-slate-400 line-through' : 'bg-white border-slate-200 text-slate-800'"
-              >
-                <label class="flex items-center gap-2.5 flex-1 cursor-pointer select-none text-xs">
-                  <input 
-                    type="checkbox" 
-                    :checked="st.completed" 
-                    @change="toggleStep(st)"
-                    class="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500 cursor-pointer"
-                  />
-                  <span>{{ st.titre }}</span>
-                </label>
-                <button 
-                  type="button"
-                  @click="deleteStep(st.id)" 
-                  class="text-slate-300 hover:text-rose-600 transition p-1 cursor-pointer"
-                  title="Supprimer l'étape"
+            <input v-model="villageForm.image_url" type="url" placeholder="Ou collez une URL d'image (https://...)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono outline-none focus:border-emerald-600 bg-white" />
+
+            <div v-if="villageForm.image_url" class="space-y-3 pt-2 border-t border-slate-200">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Format du logo</label>
+                  <select v-model="villageForm.logo_fit" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white">
+                    <option value="original">Proportions originales (sans déformation)</option>
+                    <option value="cover">Carré recadré (photo)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Hauteur d'affichage</label>
+                  <select v-model="villageForm.logo_size" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white">
+                    <option value="sm">Petit (36 px)</option>
+                    <option value="md">Moyen (48 px)</option>
+                    <option value="lg">Grand (64 px)</option>
+                    <option value="xl">Très grand (80 px)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Fond du logo</label>
+                  <select v-model="villageForm.logo_bg" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white">
+                    <option value="white">Cartouche blanc (recommandé)</option>
+                    <option value="transparent">Transparent (sans fond)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-3 p-3 rounded-xl bg-emerald-950/90">
+                <div
+                  :class="[
+                    villageForm.logo_bg === 'white' ? 'bg-white px-2.5 py-1.5 rounded-xl shadow-xs' : '',
+                    'inline-flex items-center justify-center overflow-hidden'
+                  ]"
                 >
-                  <i class="fa-solid fa-trash text-[11px]"></i>
-                </button>
-              </div>
-
-              <div v-if="activeModalSteps.length === 0" class="text-center py-2.5 text-slate-400 text-xs italic bg-slate-50 rounded-xl">
-                Aucune étape définie.
-              </div>
-            </div>
-          </div>
-
-          <!-- Section Commentaires (Ajout, Modification, Suppression) -->
-          <div class="pt-4 border-t border-slate-100">
-            <h4 class="text-xs font-black uppercase text-slate-700 tracking-wider mb-2 flex items-center gap-1.5">
-              <i class="fa-regular fa-comments text-emerald-600"></i>
-              <span>Commentaires & avis ({{ activeModalComments.length }})</span>
-            </h4>
-
-            <div class="space-y-2 mb-3 max-h-48 overflow-y-auto pr-1">
-              <div v-for="c in activeModalComments" :key="c.id" class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs group">
-                <div class="flex items-center justify-between font-bold text-slate-800 mb-1 gap-2">
-                  <div class="flex items-center gap-2">
-                    <span class="text-emerald-800 font-extrabold">{{ c.auteur }}</span>
-                    <span class="text-[10px] text-slate-400 font-normal">
-                      {{ new Date(c.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) }}
-                    </span>
-                  </div>
-
-                  <!-- Actions Modifier / Supprimer le commentaire -->
-                  <div v-if="editingCommentId !== c.id" class="flex items-center gap-1">
-                    <button
-                      type="button"
-                      @click="startEditComment(c)"
-                      class="p-1 text-slate-400 hover:text-emerald-700 cursor-pointer"
-                      title="Modifier le commentaire"
-                    >
-                      <i class="fa-solid fa-pen text-[10px]"></i>
-                    </button>
-                    <button
-                      type="button"
-                      @click="deleteComment(c.id)"
-                      class="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                      title="Supprimer le commentaire"
-                    >
-                      <i class="fa-solid fa-trash text-[10px]"></i>
-                    </button>
-                  </div>
+                  <img
+                    :src="villageForm.image_url"
+                    :class="[
+                      villageForm.logo_fit === 'cover' ? 'w-12 h-12 object-cover rounded-lg' : 'w-auto object-contain',
+                      villageForm.logo_fit !== 'cover' && villageForm.logo_size === 'sm' ? 'h-9' : '',
+                      villageForm.logo_fit !== 'cover' && villageForm.logo_size === 'md' ? 'h-12' : '',
+                      villageForm.logo_fit !== 'cover' && villageForm.logo_size === 'lg' ? 'h-16' : '',
+                      villageForm.logo_fit !== 'cover' && villageForm.logo_size === 'xl' ? 'h-20' : ''
+                    ]"
+                  />
                 </div>
-
-                <!-- Mode édition du commentaire -->
-                <div v-if="editingCommentId === c.id" class="space-y-2 mt-1.5">
-                  <textarea
-                    v-model="editingCommentText"
-                    rows="2"
-                    class="w-full px-2.5 py-1.5 rounded-lg border border-emerald-500 bg-white text-xs outline-none"
-                  ></textarea>
-                  <div class="flex justify-end gap-1.5">
-                    <button
-                      type="button"
-                      @click="cancelEditComment"
-                      class="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-semibold text-slate-600 cursor-pointer"
-                    >
-                      Annuler
-                    </button>
-                    <button
-                      type="button"
-                      @click="saveEditedComment(c)"
-                      class="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
-                    >
-                      Enregistrer
-                    </button>
-                  </div>
-                </div>
-
-                <!-- Affichage normal du commentaire -->
-                <p v-else class="text-slate-600 whitespace-pre-wrap leading-relaxed">{{ c.commentaire }}</p>
-              </div>
-
-              <div v-if="activeModalComments.length === 0" class="text-center py-3 text-slate-400 text-xs italic bg-slate-50 rounded-xl">
-                Aucun avis pour l'instant.
+                <span class="text-[11px] text-emerald-100">Aperçu réel sur le bandeau du site</span>
               </div>
             </div>
+          </div>
 
-            <div class="flex gap-2">
-              <input 
-                v-model="newComment" 
-                @keyup.enter.prevent="addComment"
-                type="text" 
-                placeholder="Écrire une remarque..." 
-                class="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
-              />
-              <button 
-                type="button"
-                @click="addComment" 
-                class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl cursor-pointer transition"
-              >
-                Envoyer
-              </button>
+          <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <button type="button" @click="showVillageModal = false" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold text-xs rounded-xl cursor-pointer">Annuler</button>
+            <button type="submit" class="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer">Enregistrer</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ================= MODALE AJOUT / MODIFICATION PROGRAMME ================= -->
+    <div v-if="showProgramModal" @click.self="showProgramModal = false" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl">
+        <div class="flex justify-between items-center border-b border-slate-100 pb-3 mb-4">
+          <h3 class="text-base font-black text-slate-900">
+            {{ editingProgramItem ? "Modifier l'horaire" : 'Ajouter un moment au programme' }}
+          </h3>
+          <button @click="showProgramModal = false" class="text-slate-400 hover:text-slate-700 cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+
+        <form @submit.prevent="saveProgramItem" class="space-y-4">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Période</label>
+              <select v-model="programForm.periode" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                <option value="matin">Matinée</option>
+                <option value="aprem">Après-midi</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Horaire affiché *</label>
+              <input v-model="programForm.time_label" required type="text" placeholder="Ex: 09h30" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold outline-none focus:border-emerald-600" />
             </div>
           </div>
-        </div>
 
-      </div>
-
-      <!-- Pied de modale : Enregistrer le post-it -->
-      <div class="pt-4 mt-5 border-t border-slate-200 flex items-center justify-end gap-3">
-        <button
-          type="button"
-          @click="showTaskModal = false"
-          class="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-50 cursor-pointer"
-        >
-          Fermer
-        </button>
-        <button 
-          type="button"
-          @click="saveTask" 
-          :disabled="taskSaving"
-          class="px-6 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition cursor-pointer flex items-center gap-2 shadow-sm"
-        >
-          <i v-if="taskSaving" class="fa-solid fa-circle-notch fa-spin"></i>
-          <span>{{ editingTask ? 'Enregistrer les modifications' : 'Épingler le post-it' }}</span>
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODALE MODIFICATION D'UNE DEMANDE EXISTANTE -->
-  <div v-if="showEditMaterialModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl relative">
-      <button @click="showEditMaterialModal = false" class="absolute top-5 right-5 text-slate-400 hover:text-slate-600 cursor-pointer text-lg">
-        <i class="fa-solid fa-xmark"></i>
-      </button>
-
-      <h3 class="text-xl font-black text-slate-900 mb-1">Modifier la demande</h3>
-      <p class="text-xs text-slate-500 mb-4">Corrigez l'article, la quantité, le prix estimé ou la justification.</p>
-
-      <div class="space-y-3.5">
-        <div v-if="isDirection">
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Pôle concerné</label>
-          <select v-model="editMaterialForm.pole" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold outline-none focus:border-emerald-600 bg-white">
-            <option v-for="p in allPoles" :key="p.id" :value="p.id">{{ p.label }}</option>
-          </select>
-        </div>
-
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Article / Matériel *</label>
-          <input 
-            v-model="editMaterialForm.article" 
-            type="text" 
-            required
-            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
-          />
-        </div>
-
-        <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Quantité *</label>
-            <input 
-              v-model.number="editMaterialForm.quantite" 
-              type="number" 
-              min="1" 
-              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600 font-mono font-bold"
-            />
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Badge / Étiquette (optionnel)</label>
+            <input v-model="programForm.tag" type="text" placeholder="Ex: Course • 10 km" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" />
           </div>
 
           <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">
-              Prix unit. (€) <span class="text-[9px] text-slate-400 font-normal lowercase">(option)</span>
-            </label>
-            <input 
-              v-model.number="editMaterialForm.estimated_price" 
-              type="number" 
-              step="0.01" 
-              min="0" 
-              placeholder="0.00" 
-              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600 font-mono font-bold"
-            />
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Intitulé *</label>
+            <input v-model="programForm.title" required type="text" placeholder="Ex: Départ du 10 km" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" />
           </div>
-        </div>
 
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-700 mb-1 flex items-center justify-between">
-            <span>Justification du besoin *</span>
-            <span class="text-[10px] text-rose-600 font-bold lowercase">Obligatoire</span>
-          </label>
-          <textarea 
-            v-model="editMaterialForm.details" 
-            rows="3" 
-            required
-            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
-          ></textarea>
-        </div>
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Description</label>
+            <textarea v-model="programForm.description" rows="2" placeholder="Précisions complémentaires..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"></textarea>
+          </div>
 
-        <button 
-          @click="saveEditedMaterial" 
-          class="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition cursor-pointer mt-2"
-        >
-          Enregistrer les modifications
-        </button>
+          <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <button type="button" @click="showProgramModal = false" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold text-xs rounded-xl cursor-pointer">Annuler</button>
+            <button type="submit" class="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer">Enregistrer</button>
+          </div>
+        </form>
       </div>
     </div>
-  </div>
 
-  <!-- MODALE D'ARBITRAGE ET JUSTIFICATION -->
-  <div v-if="showDecisionModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl relative">
-      <button @click="showDecisionModal = false" class="absolute top-5 right-5 text-slate-400 hover:text-slate-600 cursor-pointer text-lg">
-        <i class="fa-solid fa-xmark"></i>
-      </button>
+    <!-- ================= MODALE CHANGEMENT DE COMPTE ================= -->
+    <div v-if="showSwitchAccountModal" @click.self="showSwitchAccountModal = false" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white rounded-3xl max-w-md w-full p-8 shadow-2xl">
+        <div class="flex justify-between items-center mb-5 pb-3 border-b border-slate-100">
+          <h3 class="text-lg font-extrabold text-slate-900">Changer de compte</h3>
+          <button @click="showSwitchAccountModal = false" class="text-slate-400 hover:text-slate-700 cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+        </div>
 
-      <h3 class="text-xl font-black text-slate-900 mb-1">
-        Avis {{ decisionType === 'logistique' ? 'Logistique' : 'Trésorerie' }}
-      </h3>
-      <p class="text-xs text-slate-500 mb-4">
-        Article : <strong class="text-slate-800">{{ decisionTargetItem?.article }} (x{{ decisionTargetItem?.quantite }})</strong> — Pôle {{ decisionTargetItem?.pole }}
-      </p>
+        <form @submit.prevent="handleLogin" class="space-y-4">
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">E-mail du pôle</label>
+            <input v-model="loginEmail" required type="email" placeholder="sponsor@pasdoubli.fr" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:border-emerald-600 outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Mot de passe</label>
+            <input v-model="loginPassword" required type="password" placeholder="••••••••" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:border-emerald-600 outline-none" />
+          </div>
 
-      <div class="space-y-4">
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Décision</label>
-          <div class="grid grid-cols-3 gap-2">
-            <button 
-              type="button" 
-              @click="decisionForm.status = 'valide'"
-              :class="decisionForm.status === 'valide' ? 'bg-emerald-700 text-white font-bold border-emerald-700' : 'bg-slate-50 text-slate-700 border-slate-200'"
-              class="py-2 text-xs rounded-xl border transition cursor-pointer"
-            >
-              Validé
-            </button>
-            <button 
-              type="button" 
-              @click="decisionForm.status = 'refuse'"
-              :class="decisionForm.status === 'refuse' ? 'bg-rose-700 text-white font-bold border-rose-700' : 'bg-slate-50 text-slate-700 border-slate-200'"
-              class="py-2 text-xs rounded-xl border transition cursor-pointer"
-            >
-              Refusé
-            </button>
-            <button 
-              type="button" 
-              @click="decisionForm.status = 'en_attente'"
-              :class="decisionForm.status === 'en_attente' ? 'bg-amber-600 text-white font-bold border-amber-600' : 'bg-slate-50 text-slate-700 border-slate-200'"
-              class="py-2 text-xs rounded-xl border transition cursor-pointer"
-            >
-              En attente
+          <p v-if="loginError" class="text-xs text-rose-600 font-semibold text-center">{{ loginError }}</p>
+
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" @click="showSwitchAccountModal = false" class="px-4 py-2.5 bg-slate-100 text-slate-700 font-bold text-xs rounded-xl cursor-pointer">Annuler</button>
+            <button type="submit" class="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer shadow-sm">Basculer</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ================= MODALE AJOUT / MODIFICATION PROSPECT ENTREPRISE ================= -->
+    <div v-if="showProspectModal" @click.self="showProspectModal = false" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div class="flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
+          <h3 class="text-base font-black text-slate-900">
+            {{ editingProspect ? 'Modifier la fiche entreprise' : 'Ajouter une entreprise à prospecter' }}
+          </h3>
+          <button @click="showProspectModal = false" class="text-slate-400 hover:text-slate-700 cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+
+        <form @submit.prevent="saveProspect" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Nom de l'entreprise *</label>
+              <input v-model="prospectForm.nom_entreprise" required type="text" placeholder="Ex: Boulangerie du Centre" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Statut prospection</label>
+              <select v-model="prospectForm.statut" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none focus:border-emerald-600">
+                <option v-for="st in prospectStatusList" :key="st.id" :value="st.id">{{ st.label }}</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Interlocuteur (Entreprise)</label>
+              <input v-model="prospectForm.nom_contact" type="text" placeholder="M. Dupont (Gérant)" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Contact dans l'asso</label>
+              <input v-model="prospectForm.contact_asso" type="text" placeholder="Ex: Papa de Thomas, Julie..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Téléphone</label>
+              <input v-model="prospectForm.telephone" type="tel" placeholder="02 47 ..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">E-mail</label>
+              <input v-model="prospectForm.email" type="email" placeholder="contact@entreprise.fr" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Adresse postale</label>
+              <input v-model="prospectForm.adresse_postale" type="text" placeholder="Rue, Code postal, Ville" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Responsable du suivi</label>
+              <input v-model="prospectForm.responsable" type="text" placeholder="Membre qui gère le dossier" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Notes / Détails de négociation</label>
+            <textarea v-model="prospectForm.notes" rows="2" placeholder="Promesse de don matériel, montant envisagé..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"></textarea>
+          </div>
+
+          <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <button type="button" @click="showProspectModal = false" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold text-xs rounded-xl cursor-pointer">Annuler</button>
+            <button type="submit" class="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer shadow-xs">
+              {{ editingProspect ? 'Enregistrer les modifications' : "Ajouter à l'annuaire" }}
             </button>
           </div>
-        </div>
-
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-700 mb-1 flex items-center justify-between">
-            <span>Motif / Commentaire</span>
-            <span v-if="decisionForm.status === 'refuse'" class="text-[10px] text-rose-600 font-bold lowercase">Obligatoire pour un refus</span>
-            <span v-else class="text-[10px] text-slate-400 font-normal lowercase">Facultatif</span>
-          </label>
-          <textarea 
-            v-model="decisionForm.comment" 
-            rows="4" 
-            :placeholder="decisionForm.status === 'refuse' ? 'Indiquez impérativement la raison du refus...' : 'Ajoutez une précision ou une condition éventuelle...'" 
-            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
-          ></textarea>
-        </div>
-
-        <button 
-          @click="saveDecision" 
-          class="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition cursor-pointer"
-        >
-          Valider la décision
-        </button>
+        </form>
       </div>
     </div>
-  </div>
 
-  <!-- MODALE DEMANDE MATÉRIEL INITIALE -->
-  <div v-if="showMaterialModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl relative">
-      <button @click="showMaterialModal = false" class="absolute top-5 right-5 text-slate-400 hover:text-slate-600 cursor-pointer text-lg">
-        <i class="fa-solid fa-xmark"></i>
-      </button>
-
-      <h3 class="text-xl font-black text-slate-900 mb-1">Demande de Matériel</h3>
-      <p class="text-xs text-slate-500 mb-4">La justification est exigée pour instruction conjointe de la logistique et de la trésorerie.</p>
-
-      <div class="space-y-3.5">
-        <div v-if="isDirection">
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Pour le pôle</label>
-          <select v-model="materialForm.pole" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold outline-none focus:border-emerald-600 bg-white">
-            <option v-for="p in allPoles" :key="p.id" :value="p.id">{{ p.label }}</option>
-          </select>
+    <!-- ================= MODALE AJOUT DEMANDE MATÉRIEL ================= -->
+    <div v-if="showMaterialModal" @click.self="showMaterialModal = false" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl">
+        <div class="flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
+          <h3 class="text-base font-black text-slate-900">Demander du matériel</h3>
+          <button @click="showMaterialModal = false" class="text-slate-400 hover:text-slate-700 cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
         </div>
 
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Article / Matériel souhaité *</label>
-          <input 
-            v-model="materialForm.article" 
-            type="text" 
-            placeholder="Ex. 10 barrières Vauban, 2 barnums 3x3..." 
-            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
-          />
-        </div>
-
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Quantité *</label>
-            <input 
-              v-model.number="materialForm.quantite" 
-              type="number" 
-              min="1" 
-              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600 font-mono font-bold"
-            />
-          </div>
-
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">
-              Prix unit. indicatif (€) <span class="text-[9px] text-slate-400 font-normal lowercase">(option)</span>
-            </label>
-            <input 
-              v-model.number="materialForm.estimated_price" 
-              type="number" 
-              step="0.01" 
-              min="0" 
-              placeholder="Ex. 15.50" 
-              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600 font-mono font-bold"
-            />
-          </div>
-        </div>
-
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-700 mb-1 flex items-center justify-between">
-            <span>Pourquoi demandez-vous cela ? *</span>
-            <span class="text-[10px] text-rose-600 font-bold lowercase">Obligatoire</span>
-          </label>
-          <textarea 
-            v-model="materialForm.details" 
-            rows="3" 
-            required
-            placeholder="Précisez impérativement l'utilité, l'emplacement exact et l'horaire requis..." 
-            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
-          ></textarea>
-        </div>
-
-        <button 
-          @click="submitMaterialRequest" 
-          class="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition cursor-pointer mt-2"
-        >
-          Transmettre la demande
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODALE CRÉATION SPONSOR DE LA PAGE PRINCIPALE -->
-  <div v-if="showSponsorModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl relative">
-      <button @click="showSponsorModal = false" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 cursor-pointer">
-        <i class="fa-solid fa-xmark text-lg"></i>
-      </button>
-      <h3 class="text-lg font-black text-slate-900 mb-1">
-        {{ editingSponsor ? 'Modifier le sponsor officiel' : 'Nouveau sponsor officiel' }}
-      </h3>
-      <p class="text-xs text-slate-500 mb-4">Ce logo apparaîtra sur la page d'accueil du site.</p>
-      
-      <div class="space-y-4">
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Nom</label>
-          <input v-model="sponsorForm.nom" type="text" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-emerald-600" />
-        </div>
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Description</label>
-          <input v-model="sponsorForm.description" type="text" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-emerald-600" />
-        </div>
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">URL du logo</label>
-          <input v-model="sponsorForm.logo_url" type="url" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-emerald-600" />
-        </div>
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Lien vers leur site ou page (optionnel)</label>
-          <input v-model="sponsorForm.website_url" type="url" placeholder="https://www.entreprise.fr" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-emerald-600" />
-        </div>
-        <button @click="handleSaveSponsor" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm transition cursor-pointer">
-          {{ editingSponsor ? 'Enregistrer' : 'Créer' }}
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODALE : AJOUT / MODIFICATION D'ENTREPRISE PROSPECTION -->
-  <div v-if="showProspectModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-      <button @click="showProspectModal = false" class="absolute top-5 right-5 text-slate-400 hover:text-slate-600 cursor-pointer text-lg">
-        <i class="fa-solid fa-xmark"></i>
-      </button>
-
-      <h3 class="text-xl font-black text-slate-900 mb-1">
-        {{ editingProspect ? 'Modifier l’entreprise' : 'Nouvelle entreprise à démarcher' }}
-      </h3>
-      <p class="text-xs text-slate-500 mb-4">Renseignez les coordonnées et le contact interne à l'association.</p>
-
-      <form @submit.prevent="saveProspect" class="space-y-3.5">
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Nom de l'entreprise *</label>
-          <input 
-            v-model="prospectForm.nom_entreprise" 
-            required 
-            type="text" 
-            placeholder="Ex. Super U, Décathlon, Entreprise Bâtiment..." 
-            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" 
-          />
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Personne contact</label>
-            <input 
-              v-model="prospectForm.nom_contact" 
-              type="text" 
-              placeholder="Ex. M. Dupont (Directeur)" 
-              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" 
-            />
-          </div>
-
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Connu par quelqu'un de l'asso ?</label>
-            <input 
-              v-model="prospectForm.contact_asso" 
-              type="text" 
-              placeholder="Ex. Connaissance de Lucie, oncle de Thomas..." 
-              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" 
-            />
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Numéro de téléphone</label>
-            <input 
-              v-model="prospectForm.telephone" 
-              type="tel" 
-              placeholder="06 12 34 56 78" 
-              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" 
-            />
-          </div>
-
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Adresse e-mail</label>
-            <input 
-              v-model="prospectForm.email" 
-              type="email" 
-              placeholder="contact@entreprise.fr" 
-              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" 
-            />
-          </div>
-        </div>
-
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Adresse postale</label>
-          <input 
-            v-model="prospectForm.adresse_postale" 
-            type="text" 
-            placeholder="Ex. 12 rue du Commerce, 37000 Tours" 
-            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" 
-          />
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Qui la contacte / responsable</label>
-            <input 
-              v-model="prospectForm.responsable" 
-              type="text" 
-              placeholder="Ex. Thomas, Lucie..." 
-              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" 
-            />
-          </div>
-
-          <div>
-            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Statut démarche</label>
-            <select 
-              v-model="prospectForm.statut" 
-              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold outline-none focus:border-emerald-600 bg-white"
-            >
-              <option v-for="st in prospectStatusList" :key="st.id" :value="st.id">{{ st.label }}</option>
+        <form @submit.prevent="submitMaterialRequest" class="space-y-4">
+          <div v-if="isDirection">
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Pôle demandeur</label>
+            <select v-model="materialForm.pole" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+              <option v-for="p in allPoles" :key="p.id" :value="p.id">{{ p.label }}</option>
             </select>
           </div>
-        </div>
 
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Remarques / Historique d'échanges</label>
-          <textarea 
-            v-model="prospectForm.notes" 
-            rows="3" 
-            placeholder="Ex. Appel passé le 10/11, envoyer plaquette mécénat par mail avant vendredi..." 
-            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
-          ></textarea>
-        </div>
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Article / Matériel souhaité *</label>
+            <input v-model="materialForm.article" required type="text" placeholder="Ex: Tables pliantes, gobelets, rubalise..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" />
+          </div>
 
-        <button 
-          type="submit" 
-          class="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition cursor-pointer mt-2"
-        >
-          {{ editingProspect ? 'Enregistrer les modifications' : 'Ajouter à l’annuaire' }}
-        </button>
-      </form>
-    </div>
-  </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Quantité *</label>
+              <input v-model.number="materialForm.quantite" required type="number" min="1" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" />
+            </div>
 
-  <!-- MODALE FAQ -->
-  <div v-if="showFaqModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl relative">
-      <button @click="showFaqModal = false" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 cursor-pointer">
-        <i class="fa-solid fa-xmark text-lg"></i>
-      </button>
-      <h3 class="text-lg font-black text-slate-900 mb-1">Publier une question FAQ</h3>
-      <div class="space-y-4 mt-4">
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Question</label>
-          <input v-model="faqForm.question" type="text" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-emerald-600" />
-        </div>
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Réponse</label>
-          <textarea v-model="faqForm.reponse" rows="4" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-emerald-600"></textarea>
-        </div>
-        <button @click="handleSaveFaq" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm transition cursor-pointer">
-          Enregistrer dans la FAQ
-        </button>
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Prix indicatif unitaire (€)</label>
+              <input v-model.number="materialForm.estimated_price" type="number" step="0.01" min="0" placeholder="Optionnel" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">
+              Justification du besoin <span class="text-rose-600">* (Obligatoire)</span>
+            </label>
+            <textarea v-model="materialForm.details" required rows="3" placeholder="Expliquez à quoi servira ce matériel, où il sera installé..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"></textarea>
+          </div>
+
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" @click="showMaterialModal = false" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold text-xs rounded-xl cursor-pointer">Annuler</button>
+            <button type="submit" class="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer">Envoyer la demande</button>
+          </div>
+        </form>
       </div>
     </div>
+
+    <!-- ================= MODALE MODIFICATION DEMANDE MATÉRIEL ================= -->
+    <div v-if="showEditMaterialModal" @click.self="showEditMaterialModal = false" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl">
+        <div class="flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
+          <h3 class="text-base font-black text-slate-900">Modifier la demande matériel</h3>
+          <button @click="showEditMaterialModal = false" class="text-slate-400 hover:text-slate-700 cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+
+        <form @submit.prevent="saveEditedMaterial" class="space-y-4">
+          <div v-if="isDirection || isLogistiqueOrDirection || isTresorerieOrDirection">
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Pôle</label>
+            <select v-model="editMaterialForm.pole" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+              <option v-for="p in allPoles" :key="p.id" :value="p.id">{{ p.label }}</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Article / Matériel *</label>
+            <input v-model="editMaterialForm.article" required type="text" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Quantité *</label>
+              <input v-model.number="editMaterialForm.quantite" required type="number" min="1" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Prix indicatif unitaire (€)</label>
+              <input v-model.number="editMaterialForm.estimated_price" type="number" step="0.01" min="0" placeholder="Optionnel" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">
+              Justification du besoin <span class="text-rose-600">* (Obligatoire)</span>
+            </label>
+            <textarea v-model="editMaterialForm.details" required rows="3" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"></textarea>
+          </div>
+
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" @click="showEditMaterialModal = false" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold text-xs rounded-xl cursor-pointer">Annuler</button>
+            <button type="submit" class="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer">Enregistrer</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ================= MODALE ARBITRAGE LOGISTIQUE / TRÉSORERIE ================= -->
+    <div v-if="showDecisionModal && decisionTargetItem" @click.self="showDecisionModal = false" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl">
+        <div class="flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
+          <div>
+            <span class="text-[10px] font-black uppercase tracking-wider text-emerald-700">
+              Arbitrage {{ decisionType === 'logistique' ? 'Pôle Logistique' : 'Trésorerie' }}
+            </span>
+            <h3 class="text-base font-black text-slate-900">{{ decisionTargetItem.article }} (x{{ decisionTargetItem.quantite }})</h3>
+          </div>
+          <button @click="showDecisionModal = false" class="text-slate-400 hover:text-slate-700 cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+
+        <form @submit.prevent="saveDecision" class="space-y-4">
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Décision</label>
+            <select v-model="decisionForm.status" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none focus:border-emerald-600">
+              <option value="valide">Validé (Accordé)</option>
+              <option value="en_attente">En attente d'étude</option>
+              <option value="refuse">Refusé (Justification requise)</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">
+              Commentaire / Justification
+              <span v-if="decisionForm.status === 'refuse'" class="text-rose-600">* (Obligatoire)</span>
+            </label>
+            <textarea v-model="decisionForm.comment" rows="3" placeholder="Ex: Matériel déjà en stock chez la mairie, budget validé jusqu'à 50 €..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"></textarea>
+          </div>
+
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" @click="showDecisionModal = false" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold text-xs rounded-xl cursor-pointer">Annuler</button>
+            <button type="submit" class="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer shadow-xs">Valider la décision</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ================= MODALE UNIFIÉE POST-IT (INFOS, DATE, ÉTAPES & COMMENTAIRES) ================= -->
+    <div v-if="showTaskModal" @click.self="showTaskModal = false" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl max-h-[90vh] overflow-y-auto space-y-6">
+        <div class="flex items-start justify-between gap-4 pb-4 border-b border-slate-100">
+          <div>
+            <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+              {{ editingTask ? 'Édition du Post-it' : 'Nouveau Post-it' }} — Pôle {{ allPoles.find(p => p.id === selectedPole)?.label }}
+            </span>
+            <h3 class="text-xl font-black text-slate-900 mt-0.5">
+              {{ taskForm.titre || 'Titre du post-it...' }}
+            </h3>
+          </div>
+          <button @click="showTaskModal = false" class="text-slate-400 hover:text-slate-700 cursor-pointer p-1">
+            <i class="fa-solid fa-xmark text-lg"></i>
+          </button>
+        </div>
+
+        <form @submit.prevent="saveTask" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Titre de la tâche *</label>
+              <input v-model="taskForm.titre" required type="text" placeholder="Ex: Contacter la mairie pour les barrières" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:border-emerald-600 outline-none font-semibold" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Colonne Kanban</label>
+              <select v-model="taskForm.status" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none">
+                <option v-for="c in columns" :key="c.id" :value="c.id">{{ c.label }}</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Responsable / Assigné à</label>
+              <input v-model="taskForm.assigne_a" type="text" placeholder="Ex: Thomas, Lucie, Trésorerie..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:border-emerald-600 outline-none" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Date limite / Échéance</label>
+              <input v-model="taskForm.due_date" type="date" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-mono focus:border-emerald-600 outline-none bg-white" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1.5">Couleur du contour</label>
+            <div class="flex flex-wrap gap-2">
+              <button 
+                type="button" 
+                v-for="opt in postItColorOptions" 
+                :key="opt.id" 
+                @click="taskForm.border_color = opt.id"
+                :class="[
+                  opt.colorClass,
+                  taskForm.border_color === opt.id ? 'ring-2 ring-offset-2 ring-emerald-700 font-bold scale-105' : 'opacity-75 hover:opacity-100'
+                ]"
+                class="px-2.5 py-1 rounded-lg border-2 text-[11px] transition cursor-pointer"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Description / Détails</label>
+            <textarea v-model="taskForm.description" rows="2" placeholder="Détails complémentaires..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:border-emerald-600 outline-none"></textarea>
+          </div>
+
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="submit" :disabled="taskSaving" class="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer shadow-xs disabled:opacity-50">
+              {{ taskSaving ? 'Enregistrement...' : (editingTask ? 'Enregistrer les modifications' : 'Créer le post-it') }}
+            </button>
+          </div>
+        </form>
+
+        <!-- SECTION ÉTAPES -->
+        <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-3">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+              <i class="fa-solid fa-list-check text-emerald-600"></i>
+              <span>Étapes à valider ({{ activeModalSteps.filter(s => s.completed).length }}/{{ activeModalSteps.length }})</span>
+            </h4>
+          </div>
+
+          <div class="space-y-2 max-h-40 overflow-y-auto">
+            <div 
+              v-for="step in activeModalSteps" 
+              :key="step.id"
+              class="flex items-center justify-between gap-2 p-2.5 bg-white rounded-xl border border-slate-200"
+            >
+              <label class="flex items-center gap-2.5 cursor-pointer flex-1 text-xs">
+                <input type="checkbox" :checked="step.completed" @change="toggleStep(step)" class="rounded text-emerald-600 w-4 h-4 cursor-pointer" />
+                <span :class="step.completed ? 'line-through text-slate-400' : 'text-slate-800 font-semibold'">{{ step.titre }}</span>
+              </label>
+              <button type="button" @click="deleteStep(step.id)" class="text-slate-400 hover:text-rose-600 cursor-pointer p-1">
+                <i class="fa-solid fa-xmark text-xs"></i>
+              </button>
+            </div>
+            <p v-if="activeModalSteps.length === 0" class="text-[11px] text-slate-400 italic text-center py-1">
+              Aucune étape ajoutée.
+            </p>
+          </div>
+
+          <div class="flex gap-2">
+            <input 
+              v-model="newStepTitle" 
+              @keyup.enter.prevent="addStep"
+              type="text" 
+              placeholder="Ajouter une étape..." 
+              class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600 bg-white" 
+            />
+            <button type="button" @click="addStep" class="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer transition">
+              Ajouter
+            </button>
+          </div>
+        </div>
+
+        <!-- SECTION COMMENTAIRES (AVEC MODIFICATION & SUPPRESSION) -->
+        <div class="space-y-3 pt-2 border-t border-slate-100">
+          <h4 class="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+            <i class="fa-regular fa-comment-dots text-emerald-600"></i>
+            <span>Commentaires & Échanges ({{ activeModalComments.length }})</span>
+          </h4>
+
+          <div class="space-y-2 max-h-48 overflow-y-auto">
+            <div 
+              v-for="c in activeModalComments" 
+              :key="c.id"
+              class="p-3 rounded-xl bg-slate-50 border border-slate-200/70 space-y-1.5"
+            >
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="font-bold text-emerald-800">{{ c.auteur }}</span>
+                <div class="flex items-center gap-2">
+                  <span v-if="c.created_at" class="text-slate-400 text-[10px]">
+                    {{ new Date(c.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }}
+                  </span>
+                  <button
+                    type="button"
+                    @click="startEditComment(c)"
+                    class="text-slate-400 hover:text-emerald-700 cursor-pointer p-0.5"
+                    title="Modifier le commentaire"
+                  >
+                    <i class="fa-solid fa-pen text-[10px]"></i>
+                  </button>
+                  <button
+                    type="button"
+                    @click="deleteComment(c.id)"
+                    class="text-slate-400 hover:text-rose-600 cursor-pointer p-0.5"
+                    title="Supprimer le commentaire"
+                  >
+                    <i class="fa-solid fa-trash text-[10px]"></i>
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="editingCommentId === c.id" class="space-y-2 pt-1">
+                <textarea
+                  v-model="editingCommentText"
+                  rows="2"
+                  class="w-full px-3 py-1.5 rounded-lg border border-emerald-400 text-xs bg-white outline-none"
+                ></textarea>
+                <div class="flex justify-end gap-1.5">
+                  <button
+                    type="button"
+                    @click="cancelEditComment"
+                    class="px-2.5 py-1 bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold cursor-pointer"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="button"
+                    @click="saveEditedComment(c)"
+                    class="px-2.5 py-1 bg-emerald-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                  >
+                    Enregistrer
+                  </button>
+                </div>
+              </div>
+
+              <p v-else class="text-xs text-slate-700 whitespace-pre-wrap">{{ c.commentaire }}</p>
+            </div>
+            <p v-if="activeModalComments.length === 0" class="text-center text-xs text-slate-400 italic py-2">
+              Aucun commentaire sur ce post-it.
+            </p>
+          </div>
+
+          <div class="flex gap-2">
+            <input 
+              v-model="newComment" 
+              @keyup.enter.prevent="addComment"
+              type="text" 
+              placeholder="Écrire un commentaire..." 
+              class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:border-emerald-600 outline-none" 
+            />
+            <button type="button" @click="addComment" class="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl cursor-pointer transition">
+              Envoyer
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= MODALE AJOUT FAQ ================= -->
+    <div v-if="showFaqModal" @click.self="showFaqModal = false" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white rounded-3xl max-w-lg w-full p-8 shadow-2xl">
+        <h3 class="text-lg font-extrabold text-slate-900 mb-4">Publier sur la Foire Aux Questions</h3>
+        <form @submit.prevent="handleSaveFaq" class="space-y-4">
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Question</label>
+            <textarea v-model="faqForm.question" required rows="2" class="w-full p-3 rounded-xl border border-slate-300 text-xs"></textarea>
+          </div>
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Réponse officielle</label>
+            <textarea v-model="faqForm.reponse" required rows="4" class="w-full p-3 rounded-xl border border-slate-300 text-xs"></textarea>
+          </div>
+          <div class="flex justify-end gap-2">
+            <button type="button" @click="showFaqModal = false" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold text-xs rounded-xl cursor-pointer">Annuler</button>
+            <button type="submit" class="px-5 py-2 bg-emerald-700 text-white font-bold text-xs rounded-xl cursor-pointer">Publier</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ================= MODALE SPONSOR OFFICIEL SITE ================= -->
+    <div v-if="showSponsorModal" @click.self="showSponsorModal = false" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white rounded-3xl max-w-lg w-full p-8 shadow-2xl">
+        <h3 class="text-lg font-extrabold text-slate-900 mb-4">{{ editingSponsor ? 'Modifier le sponsor' : 'Ajouter un sponsor officiel' }}</h3>
+        <form @submit.prevent="handleSaveSponsor" class="space-y-4">
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Nom de l'entreprise / partenaire *</label>
+            <input v-model="sponsorForm.nom" required type="text" class="w-full p-3 rounded-xl border border-slate-300 text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Lien du logo (URL image)</label>
+            <input v-model="sponsorForm.logo_url" type="url" placeholder="https://..." class="w-full p-3 rounded-xl border border-slate-300 text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Site internet (URL)</label>
+            <input v-model="sponsorForm.website_url" type="url" placeholder="https://..." class="w-full p-3 rounded-xl border border-slate-300 text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Présentation courte</label>
+            <textarea v-model="sponsorForm.description" rows="2" class="w-full p-3 rounded-xl border border-slate-300 text-xs"></textarea>
+          </div>
+          <div class="flex justify-end gap-2">
+            <button type="button" @click="showSponsorModal = false" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold text-xs rounded-xl cursor-pointer">Annuler</button>
+            <button type="submit" class="px-5 py-2 bg-amber-500 text-white font-bold text-xs rounded-xl cursor-pointer">Enregistrer</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
   </div>
 </template>
