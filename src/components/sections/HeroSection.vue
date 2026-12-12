@@ -1,8 +1,7 @@
 <script setup>
-import { useModal } from '../../composables/useModal';
 import Countdown from '../sections/Countdown.vue';
 
-const { openModal } = useModal();
+const DONATION_URL = 'https://www.helloasso.com/associations/pas-d-oubli/evenements/course-et-marche-pas-d-oubli'; // Remplacez par votre URL exacte
 </script>
 
 <template>
@@ -31,7 +30,7 @@ const { openModal } = useModal();
 
             <!-- Sous-titre association -->
             <div class="mt-3">
-              <span class=" bg-sky-100  text-[#1e6091] font-black text-sm sm:text-lg uppercase tracking-wider px-4 py-1 rounded-lg shadow-2xs">
+              <span class="bg-sky-100 text-[#1e6091] font-black text-sm sm:text-lg uppercase tracking-wider px-4 py-1 rounded-lg shadow-2xs">
                 AU PROFIT DE FRANCE ALZHEIMER 37
               </span>
             </div>
@@ -59,8 +58,6 @@ const { openModal } = useModal();
             </div>
           </div>
 
-          
-
           <!-- Boutons d'action -->
           <div class="pt-3 flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4">
             <a
@@ -71,13 +68,15 @@ const { openModal } = useModal();
               <span>Inscription en ligne</span>
             </a>
 
-            <button
-              @click="openModal('don')"
+            <a
+              :href="DONATION_URL"
+              target="_blank"
+              rel="noopener noreferrer"
               class="w-full sm:w-auto px-7 py-3.5 bg-white hover:bg-sky-50 text-[#1e6091] border-[3px] border-[#1e6091] font-black text-sm uppercase tracking-wider rounded-xl shadow-sm transition-transform duration-200 hover:-translate-y-0.5 flex items-center justify-center gap-2 cursor-pointer"
             >
               <i class="fa-solid fa-heart text-rose-500"></i>
               <span>Faire un don</span>
-            </button>
+            </a>
           </div>
         </div>
 
