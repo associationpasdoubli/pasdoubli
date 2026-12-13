@@ -395,7 +395,7 @@ onBeforeUnmount(() => {
         <div class="mt-12 bg-sky-50/90 border-[3px] border-[#1f7a4c] rounded-2xl p-6 flex flex-col sm:flex-row items-center justify-between gap-5 shadow-xs">
           <div class="text-center sm:text-left">
             <p class="text-xs sm:text-sm text-slate-800 font-bold">
-              Ouverture officielle des inscriptions sur <span class="text-[#1f7a4c] font-black">HelloAsso</span> le <span class="underline">14 décembre</span>.
+              Les inscriptions sont ouvertes sur <span class="text-[#1f7a4c] font-black">HelloAsso</span>!
             </p>
             <p class="text-xs text-slate-500 mt-0.5">
               Médaille finisher & t-shirt offerts • 100% des bénéfices reversés à France Alzheimer 37.
