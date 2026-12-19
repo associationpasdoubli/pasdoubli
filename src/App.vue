@@ -22,6 +22,7 @@ import PartnersSection from './components/sections/PartnersSection.vue';
 import ContactSection from './components/sections/ContactSection.vue';
 import MoneySection from './components/sections/MoneySection.vue';
 import PhotoSection from './components/sections/PhotoSection.vue';
+import MessageWallForm from './components/sections/MessageWallForm.vue';
 // Espace d'administration
 import AdminDashboard from './components/admin/AdminDashboard.vue';
 import FaqSection from './components/sections/FaqSection.vue';
@@ -73,6 +74,7 @@ onMounted(() => {
           <ScheduleSection />
           <VillageSection />
           <PracticalSection />
+          <MessageWallForm/>
           <MoneySection />
           <PartnersSection />
           <PhotoSection/>

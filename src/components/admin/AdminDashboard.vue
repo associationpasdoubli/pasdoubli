@@ -83,9 +83,12 @@ const selectedPole = ref('direction');
 
 const canAccessTab = (tab) => {
   if (tab === 'gestion_site') return isDirection.value;
-
+  
   if (isDirection.value) return true;
   const r = currentRole.value;
+  if (tab === 'cagnotte') return r === 'tresorerie';
+if (tab === 'factures_docs') return r === 'sponsor' || r === 'tresorerie';
+if (tab === 'mur_messages') return r === 'communication' || r === 'animation'; // <-- à ajouter
   if (tab === 'poles') return accessiblePoles.value.length > 0;
   if (tab === 'materiel') return r !== 'tresorerie';
   if (tab === 'budget_tresorerie') return r === 'tresorerie';
@@ -95,8 +98,6 @@ const canAccessTab = (tab) => {
   if (tab === 'faq') return r === 'communication';
   if (tab === 'annuaire_sponsors') return r === 'sponsor';
   if (tab === 'besoins_sponsors') return r === 'sponsor';
-  if (tab === 'cagnotte') return r === 'tresorerie';
-  if (tab === 'factures_docs') return r === 'sponsor' || r === 'tresorerie';
   return false;
 };
 
@@ -1535,7 +1536,9 @@ const loadPermittedData = async () => {
     const { data: spData } = await supabase.from('sponsors').select('*').order('id', { ascending: true });
     if (spData) sponsors.value = spData;
   }
-
+  if (canAccessTab('mur_messages')) {
+  fetchWallMessages();
+}
   if (canAccessTab('annuaire_sponsors') || canAccessTab('besoins_sponsors')) {
     fetchSponsorProspects();
   }
@@ -1580,6 +1583,64 @@ const loadPoleData = async () => {
 
   const { data: commentsData } = await supabase.from('pole_task_comments').select('*').order('created_at', { ascending: true });
   if (commentsData) comments.value = commentsData;
+};
+// ================= GESTION MUR DE MESSAGES (MODÉRATION) ================= //
+const wallMessages = ref([]);
+const audioUrls = ref({});
+const pendingWallMessagesCount = computed(() =>
+  wallMessages.value.filter(m => !m.approved).length
+);
+const recipientLabels = {
+  participants: 'Aux participants',
+  france_alzheimer: 'France Alzheimer 37',
+  pas_doubli: "Pas d'Oubli"
+};
+
+const fetchWallMessages = async () => {
+  const { data, error } = await supabase
+    .from('support_messages')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.error('Erreur chargement mur de messages :', error);
+    return;
+  }
+
+  wallMessages.value = data || [];
+
+  // Génère les URLs pour les messages audio
+  for (const msg of wallMessages.value) {
+    if (msg.audio_path && !audioUrls.value[msg.id]) {
+      const { data: signed } = await supabase.storage
+        .from('audio-messages')
+        .createSignedUrl(msg.audio_path, 3600);
+
+      if (signed?.signedUrl) {
+        audioUrls.value[msg.id] = signed.signedUrl;
+      }
+    }
+  }
+};
+
+const deleteWallMessage = async (id, audioPath) => {
+  if (!confirm('Supprimer ce message définitivement ?')) return;
+
+  if (audioPath) {
+    await supabase.storage.from('audio-messages').remove([audioPath]);
+  }
+
+  const { error } = await supabase
+    .from('support_messages')
+    .delete()
+    .eq('id', id);
+
+  if (error) {
+    console.error('Erreur suppression message :', error);
+    return;
+  }
+
+  wallMessages.value = wallMessages.value.filter((m) => m.id !== id);
 };
 
 // ================= GESTION DES DOCUMENTS OFFICIELS (RÈGLEMENT, DROIT IMAGE...) ================= //
@@ -3561,7 +3622,20 @@ const onSelectCounterpartPack = (type) => {
             <i class="fa-regular fa-envelope text-xs"></i>
             <span>Messages ({{ messages.length }})</span>
           </button>
-
+          <button
+            v-if="canAccessTab('mur_messages')"
+            @click="selectAdminTab('mur_messages')"
+            :class="currentTab === 'mur_messages' ? 'text-emerald-700 border-b-2 border-emerald-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 border-b-2 border-transparent font-medium'"
+            class="pb-3.5 text-sm transition-all cursor-pointer flex items-center gap-2 select-none"
+          >
+            <i class="fa-solid fa-heart text-xs"></i>
+            <span>Mur de messages ({{ wallMessages.length }})</span>
+            <span
+              v-if="pendingWallMessagesCount > 0"
+              class="w-2 h-2 rounded-full bg-amber-500"
+              title="Messages en attente de validation"
+            ></span>
+          </button>
           <button
             v-if="canAccessTab('benevoles')"
             @click="currentTab = 'benevoles'"
@@ -3729,7 +3803,23 @@ const onSelectCounterpartPack = (type) => {
                   {{ messages.length }}
                 </span>
               </button>
-
+              <button
+                v-if="canAccessTab('mur_messages')"
+                @click="selectAdminTab('mur_messages')"
+                :class="currentTab === 'mur_messages' ? 'bg-emerald-700 text-white font-bold shadow-xs' : 'text-slate-700 hover:bg-slate-100 font-medium'"
+                class="w-full px-4 py-3 rounded-xl text-xs flex items-center justify-between transition cursor-pointer text-left"
+              >
+                <span class="flex items-center gap-3">
+                  <i class="fa-solid fa-heart w-4 text-center"></i>
+                  <span>Mur de messages</span>
+                </span>
+                <span
+                  class="px-2 py-0.5 rounded-full text-[10px] font-mono"
+                  :class="currentTab === 'mur_messages' ? 'bg-white/20 text-white' : (pendingWallMessagesCount > 0 ? 'bg-amber-100 text-amber-800 font-bold' : 'bg-slate-200 text-slate-700')"
+                >
+                  {{ pendingWallMessagesCount > 0 ? pendingWallMessagesCount + ' en att.' : wallMessages.length }}
+                </span>
+              </button>
               <button
                 v-if="canAccessTab('benevoles')"
                 @click="selectAdminTab('benevoles')"
@@ -4946,7 +5036,92 @@ const onSelectCounterpartPack = (type) => {
           </table>
         </div>
       </div>
+      <!-- ================= VUE MUR DE MESSAGES ================= -->
+<div
+  v-if="currentTab === 'mur_messages' && canAccessTab('mur_messages')"
+  class="bg-white rounded-2xl border border-slate-200 p-6 space-y-5"
+>
+  <div class="flex items-center justify-between flex-wrap gap-2">
+    <div>
+      <h3 class="text-xl font-black text-slate-900 flex items-center gap-2">
+        <i class="fa-solid fa-heart text-rose-500"></i>
+        <span>Mur de messages & Soutiens ({{ wallMessages.length }})</span>
+      </h3>
+      <p class="text-sm text-slate-500 mt-0.5">
+        Messages écrits et audio reçus via le formulaire public (conservés uniquement en interne).
+      </p>
+    </div>
+  </div>
 
+  <div v-if="wallMessages.length === 0" class="text-sm text-slate-500 py-8 text-center">
+    Aucun message reçu pour le moment.
+  </div>
+
+  <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+    <div
+      v-for="msg in wallMessages"
+      :key="msg.id"
+      class="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex flex-col justify-between gap-3"
+    >
+      <div class="space-y-2">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <p class="font-black text-slate-900 text-sm">
+              {{ msg.author_name || 'Anonyme' }}
+            </p>
+            <p class="text-[11px] text-slate-400">
+              {{ new Date(msg.created_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) }}
+            </p>
+          </div>
+
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#1f7a4c] border border-emerald-200 whitespace-nowrap">
+            {{ recipientLabels[msg.recipient] || msg.recipient }}
+          </span>
+        </div>
+
+        <!-- Message texte -->
+        <p
+          v-if="msg.message_type !== 'audio' && msg.content"
+          class="bg-white rounded-xl border border-slate-200 p-3 text-sm text-slate-700 whitespace-pre-wrap"
+        >
+          {{ msg.content }}
+        </p>
+
+        <!-- Message audio -->
+        <div
+          v-else-if="msg.audio_path"
+          class="bg-white rounded-xl border border-slate-200 p-3 space-y-1.5"
+        >
+          <p class="text-xs font-bold text-[#1e6091] truncate">
+            <i class="fa-solid fa-microphone mr-1"></i>
+            {{ msg.audio_filename || 'Message audio' }}
+          </p>
+          <audio
+            v-if="audioUrls[msg.id]"
+            :src="audioUrls[msg.id]"
+            controls
+            class="w-full h-9"
+          ></audio>
+          <p v-else class="text-[11px] text-slate-400">Chargement de l'audio...</p>
+        </div>
+
+        <p v-else class="text-xs italic text-slate-400">
+          (Aucun contenu)
+        </p>
+      </div>
+
+      <div class="flex justify-end pt-1">
+        <button
+          @click="deleteWallMessage(msg.id, msg.audio_path)"
+          class="text-slate-400 hover:text-rose-600 transition cursor-pointer p-1.5"
+          title="Supprimer le message"
+        >
+          <i class="fa-solid fa-trash text-sm"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
       <!-- ================= VUE GESTION SITE (PRÉSIDENT / VICE-PRÉSIDENTE UNIQUEMENT) ================= -->
       <div v-if="currentTab === 'gestion_site' && canAccessTab('gestion_site')" class="space-y-8">
         <!-- Bloc 0 : Visibilité de la Galerie Photos sur le site -->
