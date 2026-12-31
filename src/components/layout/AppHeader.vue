@@ -57,7 +57,7 @@ const closeMenu = () => (isMobileMenuOpen.value = false);
         <a href="#partenaires" class="hover:text-emerald-700 transition"
           >Partenaires</a
         >
-        <a href="#partenaires" class="hover:text-emerald-700 transition"
+        <a href="#benevole" class="hover:text-emerald-700 transition"
           >Devenir bénévole</a
         >
         <a href="#contact" class="hover:text-emerald-700 transition">Contact</a>
@@ -128,7 +128,7 @@ const closeMenu = () => (isMobileMenuOpen.value = false);
       >
       <a
         @click="closeMenu"
-        href="#partenaires"
+        href="#benevole"
         class="block text-slate-700 font-medium py-1"
         >Partenaires</a
       >

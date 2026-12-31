@@ -95,7 +95,10 @@ onMounted(fetchSponsors);
       <div v-else class="text-center py-10 bg-white/60 rounded-2xl border border-dashed border-slate-200 text-slate-400 text-xs sm:text-sm">
         Aucun partenaire enregistré pour l'instant.
       </div>
-
+      </div>
+      </section>
+<section id="benevole" class="py-20 bg-transparent border-t border-slate-200/50">
+<div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
       <!-- Encart Appel Bénévoles -->
       <div 
         id="benevoles" 
@@ -119,7 +122,6 @@ onMounted(fetchSponsors);
           <span>Devenir bénévole</span>
         </button>
       </div>
-
-    </div>
+      </div>
   </section>
 </template>
